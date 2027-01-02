@@ -4,6 +4,8 @@
 // (env: DIST the build, SET the quality, W H the size, WAIT the most seconds to let the city fill in: it goes on as soon as all within NEAR m stands; JS run once after landing)
 import fs from 'node:fs'; import { chrome } from '../creator-lab/chrome.mjs'; import { serve } from '../ride-lab/serve.mjs';
 const [, , out, file, only] = process.argv, J = JSON.parse(fs.readFileSync(file)), site = await serve(process.env.DIST || 'dist'), wait = (ms) => new Promise((k) => setTimeout(k, ms));
+// a value as it is written into the page's code: its JSON, with what could end a string or a script escaped
+const lit = (v) => JSON.stringify(v).replace(/[<>\/\u2028\u2029]/g, (ch) => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'));
 fs.mkdirSync(out, { recursive: true });
 const c = await chrome({ port: +(process.env.PORT || 9611) }), W = +(process.env.W || 1280), H = +(process.env.H || 720);
 setTimeout(async () => { console.log('out of time'); await c.close(); process.exit(1); }, +(process.env.LIMIT || 400) * 1000);
@@ -22,7 +24,7 @@ try {
   await full(+(process.env.WAIT || 20));
   for (const [name, s] of Object.entries(J.shots)) {
     if (only && !only.split(',').includes(name)) continue;
-    await p.run(`(() => { const E = __app.earthView; window.__cam = ${s.from ? JSON.stringify(s) : 'null'}; E.hourOverride = ${s.hour ?? 13}; E.skyAcc = 99; const S = ${JSON.stringify(s.stand || null)}; if (S) { const q = __at([S[0], S[1], 0]); q.y = S[2] ?? E.groundAtXZ(q.x, q.z) + 0.5; E.walk.ctrl.spawn(q, 0); } return 1; })()`);
+    await p.run(`(() => { const E = __app.earthView; window.__cam = ${s.from ? lit(s) : 'null'}; E.hourOverride = ${s.hour ?? 13}; E.skyAcc = 99; const S = ${lit(s.stand || null)}; if (S) { const q = __at([S[0], S[1], 0]); q.y = S[2] ?? E.groundAtXZ(q.x, q.z) + 0.5; E.walk.ctrl.spawn(q, 0); } return 1; })()`);
     if (s.stand) { await wait(1200); await full(8); } else await wait(700); await p.shot(`${out}/${name}.jpg`, 90); console.log(name);
   }
   if (process.env.AFTER) console.log('AFTER', await p.run(process.env.AFTER));

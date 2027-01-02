@@ -3,6 +3,8 @@
 // and into both domes. Every step says ok or BAD, and ends with the frame rate on the wheel.
 import fs from 'node:fs'; import { chrome } from '../creator-lab/chrome.mjs'; import { serve } from '../ride-lab/serve.mjs';
 const out = process.argv[2], site = await serve(process.env.DIST || 'dist'), wait = (ms) => new Promise((k) => setTimeout(k, ms));
+// a value as it is written into the page's code: its JSON, with what could end a string or a script escaped
+const lit = (v) => JSON.stringify(v).replace(/[<>\/\u2028\u2029]/g, (ch) => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'));
 fs.mkdirSync(out, { recursive: true });
 const c = await chrome({ port: +(process.env.PORT || 9613) });
 setTimeout(async () => { console.log('out of time'); await c.close(); process.exit(1); }, 280000);
@@ -46,7 +48,7 @@ try {
   // and on foot along a way, W held down: [name, landmark, start [x, y, z], [[x, y, z?], …], how near counts as there]
   for (const [name, id, a, way, near = 1.2] of JSON.parse(process.env.WALKS || '[]')) {
     await p.run(`put("${id}", ${a.join(', ')}); 1`); await wait(1500);
-    const r = await p.run(`new Promise((done) => { const g = lm("${id}").g, W = ${JSON.stringify(way)}, T = new V(), key = (t) => window.dispatchEvent(new KeyboardEvent(t, { code: 'KeyW', key: 'w', bubbles: true })); let i = 0, t0 = performance.now(), best = 1e9;
+    const r = await p.run(`new Promise((done) => { const g = lm("${id}").g, W = ${lit(way)}, T = new V(), key = (t) => window.dispatchEvent(new KeyboardEvent(t, { code: 'KeyW', key: 'w', bubbles: true })); let i = 0, t0 = performance.now(), best = 1e9;
       const f = () => { const P = E.walk.pos, b = W[i], q = g.worldToLocal(P.clone()), d = Math.hypot(q.x - b[0], -q.z - b[1]); best = Math.min(best, d);
         if (d < ${near}) { i++; best = 1e9; t0 = performance.now(); } if (i >= W.length || performance.now() - t0 > 6000) { key('keyup'); return done({ got: i, of: W.length, at: [q.x, -q.z, q.y].map((v) => +v.toFixed(1)), best: +best.toFixed(1) }); }
         g.localToWorld(T.set(W[i][0], 0, -W[i][1])); E.walk.camYaw = Math.atan2(P.x - T.x, P.z - T.z); key('keydown'); requestAnimationFrame(f); }; f(); })`);
