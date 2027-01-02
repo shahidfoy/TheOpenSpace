@@ -300,6 +300,7 @@ export class StreetProps {
       }
       return cg;
     };
+    for (const V of Object.values(SELLS)) for (const n of [10, 0]) { machineShape(V, n); yield; } // (each made once, a moment apart)
     for (const [key, cnt] of counts) {
       yield;
       const cg = groupOf(key);

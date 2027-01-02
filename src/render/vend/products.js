@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { packedNormals } from '../lean.js';
 import { uvOf } from './sheet.js';
 
 // WHAT A MACHINE SELLS, as things: bottles and cans turned on a lathe with their labels round them, a rice ball in its film, a
@@ -9,24 +10,28 @@ import { uvOf } from './sheet.js';
 // shapes put together in one geometry: where, which way, its place on the sheet, its colour (a shade), and whether it keeps it
 export class Shape {
   // low: for the distance, without its rounded edges
-  constructor(low = false) { this.low = low; this.pos = []; this.nor = []; this.uv = []; this.col = []; this.base = []; }
+  constructor(low = false) { this.low = low; this.pos = []; this.nor = []; this.uv = []; this.col = []; this.base = []; this.idx = []; }
   // uv: a cell's name, [u0, v0, u1, v1], or 'own' (geo's, in cell). shade: of its colour. tint: takes the machine's paint
   add(geo, cell, { at = [0, 0, 0], turn = 0, tip = 0, scale = 1, shade = 1, tint = false, own = false, roll = 0, shear = 0 } = {}) {
-    const g = geo.index ? geo.toNonIndexed() : geo, P = g.attributes.position, N = g.attributes.normal, T = g.attributes.uv, [u0, v0, u1, v1] = uvOf(cell), k = Array.isArray(scale) ? scale : [scale, scale, scale];
+    const P = geo.attributes.position, N = geo.attributes.normal, T = geo.attributes.uv, first = this.base.length, [u0, v0, u1, v1] = uvOf(cell), k = Array.isArray(scale) ? scale : [scale, scale, scale];
     const c = Math.cos(turn), s = Math.sin(turn), ct = Math.cos(tip), st = Math.sin(tip);
     const cr = Math.cos(roll), sr = Math.sin(roll), go = (x0, y0, z) => { const X = x0 + y0 * shear, x = X * cr - y0 * sr, y = X * sr + y0 * cr, Y = y * ct - z * st, Z = y * st + z * ct; return [x * c + Z * s, Y, -x * s + Z * c]; };
     for (let i = 0; i < P.count; i++) {
       const p = go(P.getX(i) * k[0], P.getY(i) * k[1], P.getZ(i) * k[2]), n = go(N.getX(i) / k[0], N.getY(i) / k[1], N.getZ(i) / k[2]), l = Math.hypot(...n) || 1;
       this.pos.push(p[0] + at[0], p[1] + at[1], p[2] + at[2]); this.nor.push(n[0] / l, n[1] / l, n[2] / l); const f = own && T ? [T.getX(i), T.getY(i)] : [0.5, 0.5];
-      this.uv.push(u0 + (u1 - u0) * f[0], v0 + (v1 - v0) * f[1]); this.col.push(shade, shade, shade); this.base.push(tint ? 0 : 1);
+      this.uv.push(u0 + (u1 - u0) * f[0], v0 + (v1 - v0) * f[1]); this.col.push(shade); this.base.push(tint ? 0 : 1);
     }
-    if (g !== geo) g.dispose(); geo.dispose(); return this;
+    const I = geo.index; if (I) for (let i = 0; i < I.count; i++) this.idx.push(first + I.getX(i)); else for (let i = 0; i < P.count; i++) this.idx.push(first + i);
+    geo.dispose(); return this;
   }
   box(x0, x1, y0, y1, z0, z1, cell, o = {}) { const w = x1 - x0, h = y1 - y0, d = z1 - z0; return this.add(o.r && !this.low ? new RoundedBoxGeometry(w, h, d, o.seg || 1, o.r) : new THREE.BoxGeometry(w, h, d), cell, { ...o, at: [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2] }); }
   // a printed plate facing +z, leaning back by tip
   plate(x0, x1, y0, y1, z, cell, o = {}) { return this.add(new THREE.PlaneGeometry(x1 - x0, y1 - y0), cell, { ...o, own: true, at: [(x0 + x1) / 2, (y0 + y1) / 2, z] }); }
   geometry() {
-    const g = new THREE.BufferGeometry(); for (const [k, a, n] of [['position', this.pos, 3], ['normal', this.nor, 3], ['uv', this.uv, 2], ['color', this.col, 3], ['aBase', this.base, 1]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
+    // (28 bytes a corner, each corner once: as plain numbers, three to a triangle, a machine was four times as much)
+    const g = new THREE.BufferGeometry(), n = this.base.length, uv = new Uint16Array(n * 2), col = new Uint8Array(n * 3), base = new Uint8Array(n * 4);
+    for (let i = 0; i < n; i++) { uv[i * 2] = Math.round(this.uv[i * 2] * 65535); uv[i * 2 + 1] = Math.round(this.uv[i * 2 + 1] * 65535); col.fill(Math.round(this.col[i] * 255), i * 3, i * 3 + 3); base[i * 4] = this.base[i] * 255; }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute('normal', packedNormals(this.nor)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2, true)); g.setAttribute('color', new THREE.BufferAttribute(col, 3, true)); g.setAttribute('aBase', new THREE.BufferAttribute(base, 4, true)); g.setIndex(this.idx);
     g.computeBoundingSphere(); g.computeBoundingBox(); return g;
   }
 }

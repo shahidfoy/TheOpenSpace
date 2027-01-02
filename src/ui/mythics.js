@@ -5,18 +5,24 @@ import { CARDS, RARITY, SCHOOLS, SLOTS, STATS, TOP, cardText, deckOf, deckSum, e
 // scripts/card-lab) over the details. Everything is measured in hundredths of the card's width, so one card serves as a small
 // one in a row, the large one you look at, and the sheet it is printed from. Touch one you have to see it large.
 const ART = `${import.meta.env.BASE_URL}cards/mythics/`;
+// (their lettering comes with the first card shown, and of the Japanese one only what they say: its whole list alone was 130 KB for everyone)
+let inked = false;
+function ink() {
+  if (inked) return; inked = true; const jp = [...new Set(CARDS.map((c) => c.jp).join('') + Object.values(SCHOOLS).map((q) => q[1]).join('') + 'ミシック')].join(''), at = 'https://fonts.googleapis.com/css2?';
+  for (const q of ['family=Cinzel:wght@600;800&family=EB+Garamond:ital,wght@0,500;0,700;1,500', `family=Shippori+Mincho:wght@800&text=${encodeURIComponent(jp)}`]) document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `${at}${q}&display=swap` }));
+}
 export const schoolOf = (c) => STATS.find((k) => c[k]);
 const no = (c) => String(CARDS.indexOf(c) + 1).padStart(2, '0');
 const mark = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 1 39 20 20 39 1 20z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M20 7 33 20 20 33 7 20z" fill="none" stroke="currentColor" stroke-width=".8"/><path d="M10.500 25V15l9.500 9 9.500-9v10" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linejoin="miter"/></svg>';
 export const back = () => `<div class="mc-back"><i></i><div>${mark}<b>MYTHICS</b><span lang="ja">ミシック</span></div></div>`;
 // how rare it is, in stones and in a word
 const rare = (c) => `<span class="mc-rare"><i>${'<s></s>'.repeat(c.tier + 1)}</i>${RARITY[c.tier].name}</span>`;
-const front = (c, n, big, film = '', holo = false) => { const k = schoolOf(c), [school, sign] = SCHOOLS[k]; return `<div class="mc-front"><div class="mc-art"><img src="${ART}${c.id}${big ? '' : '-s'}.webp" alt="" draggable="false" loading="lazy">${film}${holo ? `<div class="mc-holo" style="--m:url('${ART}${c.id}-h.webp')"></div><span class="mc-tag">HOLO</span>` : ''}<u lang="ja">${c.jp}</u>${rare(c)}</div>
+const front = (c, n, big, film = '', holo = false) => { const k = schoolOf(c), [school, sign] = SCHOOLS[k]; return `<div class="mc-front"><div class="mc-art"><img src="${ART}${c.id}${big ? '' : '-s'}.webp" alt="" draggable="false" loading="lazy" decoding="async">${film}${holo ? `<div class="mc-holo" style="--m:url('${ART}${c.id}-h.webp')"></div><span class="mc-tag">HOLO</span>` : ''}<u lang="ja">${c.jp}</u>${rare(c)}</div>
   <div class="mc-seal" lang="ja">${sign}</div><div class="mc-text"><b>${c.name}</b><em>${c.who}<s></s>${school}</em><p>${cardText(c, n, holo)}</p><q>${c.say}</q><footer><span>No. ${no(c)} / ${CARDS.length}</span><strong aria-label="${n} of ${TOP} stars">${'★'.repeat(n)}<i>${'★'.repeat(TOP - n)}</i></strong><span>${mark} ${holo ? 'Holographic' : 'First edition'}</span></footer></div><div class="mc-foil"></div></div>`; };
 // one card with n stars (0: not found yet, so its back). cls: 'big' the one that comes out of the machine, 'full' the large one.
 // holo: it shines. slot: the one it is equipped in, from 0
 export function card(c, n, cls = '', { holo = false, slot = -1 } = {}) {
-  const [, , deep, bright] = SCHOOLS[schoolOf(c)], full = cls === 'full';
+  ink(); const [, , deep, bright] = SCHOOLS[schoolOf(c)], full = cls === 'full';
   return n ? `<${full ? 'div' : 'button type="button"'} class="mc r${c.tier} l${n} ${cls}${holo ? ' holo' : ''}" data-card="${c.id}" data-n="${n}" style="--k:${deep};--b:${bright}" aria-label="${c.name}, ${RARITY[c.tier].name}, ${n} of ${TOP} stars${holo ? ', holographic' : ''}${slot >= 0 ? ', equipped' : ''}">${front(c, n, full, cls === 'big' ? loop(c, true) : '', holo)}${slot >= 0 ? `<span class="mc-worn">EQUIPPED</span>` : ''}</${full ? 'div' : 'button'}>` : `<div class="mc none r${c.tier} ${cls}" aria-label="A card not found yet, ${RARITY[c.tier].name}">${back()}<small>No. ${no(c)}</small>${rare(c)}</div>`;
 }
 const of = (s, c, cls = '', slot = deckOf(s).indexOf(c.id)) => card(c, starsOf(s, c.id), cls, { holo: isHolo(s, c.id), slot });
@@ -32,7 +38,7 @@ let host = null; export const cardHost = (h) => { host = h; };
 
 // A card that is looked at MOVES: its loop (the same picture, drawn on) comes up over the still one when the pointer or the focus
 // is on it, and is not loaded before that. The large one, and the one just out of the machine, play of themselves. One in a row at a time
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || !!navigator.connection?.saveData; // (nor for who asks to save data)
 const loop = (c, small) => (calm() ? '' : `<video src="${ART}${c.id}${small ? '-s' : ''}.mp4" muted autoplay loop playsinline disablepictureinpicture tabindex="-1" aria-hidden="true"></video>`);
 let live = null;
 function move(b) { // b: the small card to play, or null
@@ -70,6 +76,7 @@ const small = (e) => e.target.closest?.('button.mc[data-card]:not(.big)') || nul
 if (typeof document !== 'undefined') {
   document.addEventListener('playing', (e) => { if (e.target.matches?.('.mc-art video')) e.target.classList.add('on'); }, true);
   document.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') { const b = small(e); if (b) move(b); else if (live && !live.matches(':focus-visible')) move(small({ target: document.activeElement || document.body })); } });
-  document.addEventListener('focusin', (e) => move(small(e))); document.addEventListener('focusout', (e) => { if (live === e.target && !live.matches(':hover')) move(null); });
+  document.addEventListener('focusin', (e) => { if (e.target.matches?.(':focus-visible')) move(small(e)); }); // (not for a finger: what it touches opens large, with the large loop)
+  document.addEventListener('focusout', (e) => { if (live === e.target && !live.matches(':hover')) move(null); });
   document.addEventListener('click', (e) => { const b = e.target.closest?.('button.mc[data-card]'), c = b && CARDS.find((q) => q.id === b.dataset.card); if (c) look(c, +b.dataset.n, b.classList.contains('holo')); });
 }

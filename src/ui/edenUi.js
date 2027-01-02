@@ -24,6 +24,7 @@ import { simNow, travelMs } from '../sim/state.js';
 import { reckon } from '../render/eden/starLoom.js';
 import { percent } from '../sim/progress.js';
 import { dropLoader } from './dropLoader.js';
+import { SortBench } from './sortBench.js';
 
 // Eden's interface: the navigation table (destinations, game modes, launch), the panels the ship's stations open
 // (garden beds, seed vault, museum cases, lab, upgrades, paint, storage, the display shelf, ship status, the log,
@@ -101,7 +102,7 @@ export class EdenUi {
       case 'koi': { const P = v.ctrl; if (P && !v.water?.feed(P.pos, P.yaw)) this.toast('They have plenty for now', ''); return true; }
       case 'pet': v.petOne?.(arg); eden.s.pets = (eden.s.pets || 0) + 1; eden.save(); return true;
       case 'form': v.turnFox?.(arg); return true;
-      case 'map': case 'status': case 'log': case 'seeds': case 'tree': case 'loom': case 'case': case 'lab': case 'upgrades': case 'gene': case 'livery': case 'garage': case 'mix': case 'storage': case 'display':
+      case 'map': case 'status': case 'log': case 'seeds': case 'tree': case 'loom': case 'case': case 'lab': case 'upgrades': case 'gene': case 'livery': case 'garage': case 'mix': case 'sort': case 'storage': case 'display':
         this.show(a, arg); return true;
     }
     return false;
@@ -355,6 +356,7 @@ export class EdenUi {
   render() {
     const k = this.kind, a = this.arg, S = eden.s;
     let h = '';
+    if (k === 'sort') { (this.sorting ||= new SortBench()).mount(this.$body); return; } // (it draws itself, and is not to be built anew in the middle of a pour)
     if (k === 'plot') {
       const p = S.plots[a], open = a < eden.plotsOpen();
       h = `<small class="evp-kick">THE GARDEN · BED ${a + 1}</small>`;

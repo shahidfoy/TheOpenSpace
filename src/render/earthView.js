@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { have } from './chars/meal.js';
 import { sortKit } from './osm/kitTiers.js';
 import { whenMade } from './drive/vehicleModels.js';
 import { guests } from './guestLights.js';
@@ -2164,7 +2165,7 @@ export class EarthView {
     if (W.credits < price) { emit('toast', { text: `Needs ${price} credits`, kind: 'bad' }); return null; }
     let out;
     if (id === 'card') { out = draw(s); if (!out) return null; audio.play(out.level > 1 && !out.shone ? 'perfect' : 'awaken', { vol: 0.7 }); }
-    else { this.boosts.take(id, { heal: (n) => this.fight.heal(n), dashes: () => { if (kit) { kit.dashes = kit.K.dashN; kit.dashCd = 0; } }, ult: (n) => { if (kit) kit.ult = Math.min(1, kit.ult + n); } }); out = { id }; audio.play('kerb', { vol: 0.7 }); audio.play('perfect', { vol: 0.5, gap: 0 }); }
+    else { this.boosts.take(id, { heal: (n) => this.fight.heal(n), dashes: () => { if (kit) { kit.dashes = kit.K.dashN; kit.dashCd = 0; } }, ult: (n) => { if (kit) kit.ult = Math.min(1, kit.ult + n); } }); out = { id }; have(this.app.mode === 'ship' ? this.app.shipView.char : this.arcade.active ? this.arcade.ch : this.walk.ch, id); audio.play('kerb', { vol: 0.7 }); audio.play('perfect', { vol: 0.5, gap: 0 }); }
     W.credits -= price; haptic('light'); emit('changed'); return out;
   }
   updateOnFoot(real, I) {
