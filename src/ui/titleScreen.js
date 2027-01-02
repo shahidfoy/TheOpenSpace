@@ -8,6 +8,7 @@
 //   title.show()                  the picture and the menu, before anything else is loaded (boot.js)
 //   title.progress(k, text)       how far the game is
 //   title.open(app, { start })    the game is ready: the menu's entries do what they say from here on
+//   title.covering                START was pressed before all was ready: the game runs behind a loading screen until it runs smoothly
 //   title.update(dt)              per frame, after the world update
 //   title.active · title.hold (nothing to draw behind it) · title.rest (nor anything to move)
 //
@@ -30,8 +31,11 @@ const DROPS = [
   ['singapore', 'Singapore', 'Flying in', 'place', 'singapore'], ['golden-gate', 'San Francisco', 'By bicycle, over the bridge', 'act', 'sf-bike'],
 ];
 
+const FIRST = 0.5; // (of the bar: the game coming down and starting)
+const RIPEN = 10000, CALM = 2200, SETTLE = 20000, PLAY = 12000; // ms: how long the driver goes on working on new shaders at the most; of smooth running before the game is shown; how long that is waited for once all is made; and after how long they may go in all the same
+
 class TitleScreen {
-  constructor() { this.active = false; this.hold = this.rest = false; this.sel = 0; this.sub = null; this.want = null; this.k = 0; }
+  constructor() { this.active = false; this.hold = this.rest = this.covering = false; this.sel = 0; this.sub = null; this.want = null; this.k = 0; }
 
   // ---------------- before the game
   show() {
@@ -58,7 +62,7 @@ class TitleScreen {
       <h1 class="ts-logo"><img src="${import.meta.env.BASE_URL}logo/title.svg" alt="The Open Space" draggable="false"></h1>
       <nav class="ts-list">${this.items.map(([id, name, what], i) => `<button data-t="${id}" data-i="${i}" style="--i:${i}"><b>${name}</b><small>${what}</small></button>`).join('')}</nav>
       <section class="ts-panel" hidden><header><h2></h2><button class="ts-back" data-t="back">Back</button></header><div class="ts-body"></div></section>
-      <div class="ts-load"><i id="boot-bar"></i><span id="boot-sub">Loading</span></div>
+      <div class="ts-load" role="status"><i id="boot-bar"></i><div class="ts-busy"><svg class="ts-orbit" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="19"/><g><path d="M24 5a19 19 0 0 1 19 19"/><circle class="dot" cx="43" cy="24" r="4.500"/></g></svg><p><b id="boot-pct"></b><span id="boot-sub">Loading</span></p><button class="ts-now" data-t="now" hidden>Play now</button></div></div>
       <p class="ts-credit">Map data © OpenStreetMap contributors</p>`;
     el.appendChild(ui);
     document.body.classList.add('title-on');
@@ -90,20 +94,23 @@ class TitleScreen {
     m.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`;
   }
 
-  progress(k, text) {
-    this.k = k;
-    const b = this.el?.querySelector('#boot-bar'), s = this.el?.querySelector('#boot-sub');
+  // (the game itself is the first part of the bar, what is made ready once it is there the rest. It never goes back)
+  progress(k, text) { this.say(k * FIRST, text); }
+  say(k, text) {
+    k = this.k = Math.max(this.k, k);
+    const b = this.el?.querySelector('#boot-bar'), s = this.el?.querySelector('#boot-sub'), p = this.el?.querySelector('#boot-pct');
+    if (p) p.textContent = `${Math.floor(k * 100)}%`;
     if (b) b.style.transform = `scaleX(${k})`;
     if (s && text) s.textContent = text;
   }
-  fail(e) { this.el?.classList.add('failed'); this.progress(this.k, `It could not start: ${e.message}`); }
+  fail(e) { this.el?.classList.add('failed'); this.say(this.k, `It could not start: ${e.message}`); }
 
   // ---------------- the game is here. api: what the menu needs of it
   open(app, api) {
     this.show();
     this.app = app; this.api = api; this.prevMode = app.mode;
     this.el.classList.add('ready');
-    this.t = 0; this.step = 'home'; this.hold = true;
+    this.t = 0; this.step = 'home'; this.hold = true; this.say(FIRST, api.aboard ? 'Loading Eden' : 'Loading the view');
     if (!api.menu) { this.start(); api.start(); return; }
     const say = (id, text) => { const s = this.el.querySelector(`.ts-list [data-t=${id}] small`); if (s) s.textContent = text; };
     if (this.saved && api.where) say('start', api.where);
@@ -123,6 +130,7 @@ class TitleScreen {
     this.el.querySelectorAll('.ts-list button').forEach((b, k) => b.classList.toggle('on', k === this.sel));
   }
   press(b) {
+    if (this.covering) { if (b.dataset.t === 'now') this.lift(); return; }
     const t = b.dataset.t;
     if (t === 'back') return this.shut();
     if (b.dataset.act) { // (the game's own settings, in this menu's panel: the same buttons do the same things)
@@ -141,8 +149,43 @@ class TitleScreen {
     // a new player says who they are first (a link to the creator, or to a character, is an answer to that already)
     if (undecided() && !(what === 'creator' && kind)) return this.ask(what, kind, id);
     if (!this.app) { this.want = [what, kind, id]; this.el.classList.add('waiting'); this.shut(); return; }
+    // (a city has a loading screen of its own, and making a character is a place of its own)
+    if (what !== 'go' && what !== 'creator' && !this.ripe) { this.cover(what, kind, id); return; }
     this.start(); this.carryOn(what, kind, id);
   }
+
+  // ---------------- what START leads to, made ready: in the background while the menu is up, or behind a loading screen
+  warm() {
+    if (this.warming) return this.warming;
+    const t = performance.now();
+    return (this.warming = Promise.resolve(this.api.ready((k, what) => this.say(FIRST + (1 - FIRST) * 0.9 * k, `Loading ${what}`))).catch((e) => console.warn('start menu', e)).then(() => {
+      // (the browser calls a shader made while the driver is still at it. Where all were known from last time there is nothing to wait for)
+      const now = performance.now(); this.made = now; this.ripeAt = now + Math.min(RIPEN, Math.max(0, now - t - 5000));
+      if (this.ripeAt > now) this.say(0.96, 'Finishing the graphics');
+    }));
+  }
+  get ripe() { return !!this.made && performance.now() >= this.ripeAt; }
+  // START too early: the game comes up as it will be played, its interface too, but behind this, and is shown when it runs
+  // smoothly. Whatever stops it for a moment stops it here
+  cover(...to) {
+    if (this.covering) return;
+    this.covering = true; this.to = to; this.shut(); this.coverAt = this.sawAt = performance.now(); this.calm = 0;
+    this.live?.end(); this.live = null; this.app.mode = this.prevMode; this.step = 'cover'; this.hold = true; this.rest = false;
+    this.el.classList.remove('live', 'deep', 'waiting'); this.el.classList.add('cover');
+    document.body.classList.add('title-under');
+  }
+  underCover() {
+    const S = this.app.shipView, now = performance.now(), gap = now - this.sawAt; this.sawAt = now;
+    if (this.app.mode !== 'ship' || S.char || now - this.coverAt > 12000) this.warm();
+    this.hold = !this.made;
+    this.calm = this.made && gap < 60 ? this.calm + gap : 0;
+    if (this.made) this.say(0.97, 'Almost there');
+    // (a new player's welcome card is up already as well: its first painting stopped everything for five seconds)
+    if (this.made && !this.saved && this.to[0] === 'start' && !this.greeted) { this.greeted = true; this.carryOn(...this.to); }
+    if (now - this.coverAt > PLAY) this.el.querySelector('.ts-now').hidden = false;
+    if (this.calm >= CALM || (this.made && now - this.made > SETTLE)) this.lift();
+  }
+  lift() { this.say(1); this.start(); if (!this.greeted) this.carryOn(...this.to); }
   // (next: what they were on their way to when they went to make a character)
   carryOn(what, kind, id) {
     const A = this.api;
@@ -159,6 +202,7 @@ class TitleScreen {
     });
   }
   key(e) {
+    if (this.covering) { const b = this.el.querySelector('.ts-now'); if (!b.hidden && (e.code === 'Enter' || e.code === 'Space')) this.lift(); e.preventDefault(); e.stopPropagation(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.code, d = k === 'ArrowDown' || k === 'KeyS' ? [0, 1] : k === 'ArrowUp' || k === 'KeyW' ? [0, -1] : k === 'ArrowLeft' || k === 'KeyA' ? [-1, 0] : k === 'ArrowRight' || k === 'KeyD' ? [1, 0] : null;
     if (d) this.move(...d);
@@ -216,19 +260,20 @@ class TitleScreen {
   start() {
     if (!this.active) return;
     const app = this.app;
-    this.active = this.hold = this.rest = false;
+    const covered = this.covering; this.active = this.hold = this.rest = this.covering = false;
     removeEventListener('keydown', this.onKey); removeEventListener('resize', this.onSize);
     this.live?.end(); this.live = null;
     app.mode = this.prevMode;
     this.el.classList.add('gone');
     setTimeout(() => this.el?.remove(), 900);
-    document.body.classList.remove('title-on');
-    app.hud.flash?.(); app.hud.syncNav?.();
+    document.body.classList.remove('title-on', 'title-under');
+    if (!covered) app.hud.flash?.(); // (the loading screen fades by itself, and whatever is painted for the first time now has to wait for the driver)
+    app.hud.syncNav?.();
   }
 
   // the pad: stick or cross to move, A to choose, B to go back
   pad() {
-    if (firstPick.active || document.body.classList.contains('xm-open')) return;
+    if (this.covering || firstPick.active || document.body.classList.contains('xm-open')) return;
     const p = [...(navigator.getGamepads?.() || [])].find((g) => g?.connected);
     if (!p) return;
     const d = (i) => !!p.buttons[i]?.pressed, ax = p.axes[0] || 0, ay = p.axes[1] || 0;
@@ -245,10 +290,12 @@ class TitleScreen {
     this.pad();
     if (!this.active) return;
     const app = this.app;
+    if (this.covering) { this.underCover(); return; }
+    if (this.ripe && !this.told) { this.told = true; this.say(1, 'Ready'); this.el.classList.add('loaded'); }
     if (this.step === 'home') {
       // where START goes comes first: you, and the room you wake in, made ready behind the picture
       const S = app.shipView, there = app.mode !== 'ship' || !!S.char;
-      if ((there && this.t > 0.5) || this.t > 12) { this.step = 'warm'; this.api.ready().finally(() => { this.step = this.step === 'warm' ? 'drawn' : this.step; this.n = 0; }); }
+      if ((there && this.t > 0.5) || this.t > 12) { this.step = 'warm'; this.warm().finally(() => { this.step = this.step === 'warm' ? 'drawn' : this.step; this.n = 0; }); }
     } else if (this.step === 'drawn') {
       this.hold = false; // (a few pictures of it, unseen: its textures and shadows)
       if (++this.n > 3) {

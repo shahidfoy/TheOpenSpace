@@ -470,17 +470,24 @@ async function boot() {
     // the live scene only where there is power to spare; everywhere else the still is the menu's picture
     live: () => aboard && (app.quality === 'ultra' || app.quality === 'high') && (navigator.hardwareConcurrency || 8) > 4,
     // the shaders of where you are about to be, made in the background: a few at a time, and no more of them once you pick a
-    // city instead (all eighty asked for at once, the city's own stood in line behind a room you were not going to)
-    ready: () => {
+    // city instead, or go in (more at once is slower, behind the loading screen too: twenty-four took half as long again, and the page stood still all the while. All eighty asked for at once, the city's own stood in line behind a room you were not going to)
+    // (tell: how far it is, 0 to 1, and with what)
+    ready: (tell = () => {}) => {
       const v = app.mode === 'ship' ? app.shipView : app.mode === 'surface' ? app.surfaceView : app.localView;
-      return app.shaders.ready(v.scene, v.camera, app.post.target || null, 15000, { few: 6, until: () => dropLoader.active, scene: v.scene })
+      const ship = app.mode === 'ship', room = ship ? 'Eden' : 'the view';
+      tell(0, room);
+      return app.shaders.ready(v.scene, v.camera, app.post.target || null, 90000, { few: 6, until: () => dropLoader.active || !title.active, scene: v.scene, tell: (k) => tell(k * (ship && !phone ? 0.55 : 1), room) })
         // then what stands in the hangar (eden/garage.js), and all of it drawn once behind the still: the driver puts the last
         // hand to a shader only when it is first drawn with, and that was nine seconds' standstill as you pressed START
         .then(async () => {
           if (app.mode !== 'ship' || phone) return;
-          const till = performance.now() + 25000, on = () => title.active && !dropLoader.active && performance.now() < till, rest = (ms) => new Promise((k) => setTimeout(k, ms));
+          const till = performance.now() + 60000, on = () => title.active && !dropLoader.active && performance.now() < till, rest = (ms) => new Promise((k) => setTimeout(k, ms));
           let made = false; if (on()) Promise.resolve(v.garage?.warm()).finally(() => { made = true; });
-          for (let calm = 0; on() && calm < 8; await rest(100)) calm = made && !app.shaders.unused ? calm + 1 : 0;
+          for (let calm = 0; on() && calm < 8; await rest(100)) {
+            calm = made && !app.shaders.unused ? calm + 1 : 0;
+            const all = v.garage?.bays.filter((b) => b.type) || [], in_ = all.filter((b) => b.sign).length;
+            if (!made) tell(0.55 + 0.35 * (in_ / Math.max(1, all.length)), all.length ? `your vehicles, ${Math.min(in_ + 1, all.length)} of ${all.length}` : 'your flight suit'); else tell(0.94, 'the last of the hangar');
+          }
         });
     },
   });
@@ -608,7 +615,7 @@ async function boot() {
       renderer.render(drawn, view.camera);
     }
     if (!unseen) app.shaders.ahead(view.camera, app.post.target || null);
-    if (dropLoader.active || (title.active && title.hold && app.mode === 'ship')) app.shaders.firstUse(view.camera, app.post.target || null, !dropLoader.active);
+    if (dropLoader.active || (title.active && (title.hold || title.covering) && app.mode === 'ship')) app.shaders.firstUse(view.camera, app.post.target || null, !dropLoader.active);
     photo.capture(renderer.domElement);
     if (shotPr) { pr = shotPr; applySize(); }
     if (app.mode === 'map') labels.render(view.scene, view.camera);

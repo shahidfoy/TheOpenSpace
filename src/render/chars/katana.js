@@ -19,7 +19,7 @@ import { MediumArts } from './mediumArts.js';
 import { TemporalKit } from './temporal.js';
 import { burstWall } from './wallRun.js';
 import { UNLOCK } from '../../data/loot.js';
-import { easeWaist, OffHand, bladeFps, gunblade } from './gunblade.js';
+import { easeWaist, OffHand, gunblade } from './gunblade.js';
 import { armed, armsKey, makeClose, makeFar, wornBy } from './arsenal.js';
 
 // Sword and pistol combat for the VRM characters, on the anime katana pack (see katanaPack.js) and the Daywalker
@@ -401,8 +401,8 @@ export class HumanSword {
     if (this.held === what) return;
     this.held = what;
     const k = this.katana, gun = this.gun, g = this.ch.katana.grip, R = this.hands?.right;
-    const both = this.off && what !== ''; this.drawn = what === 'sword' || both;
-    if ((what === 'sword' || both) && R?.ok) {
+    this.drawn = what === 'sword'; // (with the pistol as the weapon the sword is in its scabbard, and the right hand free)
+    if (what === 'sword' && R?.ok) {
       // in the fist: the handle through the finger loops, the tsuba just above the index finger
       this.handNode.add(k); k.quaternion.copy(R.q); k.scale.set(1, 1, 1);
       k.position.copy(R.centre).addScaledVector(R.axis, R.width * 0.5 + 0.026 * R.size);
@@ -443,7 +443,7 @@ export class HumanSword {
       if ((this.warm ??= 12) > 0) { this.warm -= dt; const g = (this.gust ||= makeGust()), on = this.fx0.scene || this.ch.root.parent; if (g.parent !== on) on?.add(g); if (!this.blow) { g.visible = this.warm > 0; g.position.copy(this.ch.root.position); g.scale.setScalar(0.001); } }
       if (this.cast || this.blow) this.fanFx(dt);
     }
-    if (this.off && this.held && this.held !== 'gunfps') { this.hands.right.curl(1); this.off.pose(dt); }
+    if (this.off && this.held && this.held !== 'gunfps') { this.hands.right.curl(this.drawn ? 1 : 0.35); this.off.pose(dt); }
     else if (this.held === 'sword') this.seatKatana();
     else if (this.slingK >= 0.5 && this.slingK < 1) this.slinging();
     else if (this.held === 'gun') { if (this.cls.gun.scope) this.holdRifle(dt); else if (this.cls.fan) this.holdStars(dt); else this.aimGun(); }
@@ -830,7 +830,7 @@ export class HumanSword {
     const fps = K.gun && !K.scope && this.aim?.fps && this.cam;
     this.slingStep(dt, P);
     this.hold(K.gun ? (fps ? 'gunfps' : this.slingK >= 0.5 ? '' : 'gun') : sword ? 'sword' : '');
-    if (fps) { mountFps(this.gun, this.cam, this.ch.root.parent, this.recoil, this.vm, this.off ? -1 : 1, K.sights); if (this.off) bladeFps(this.katana, this.cam, this.vm); }
+    if (fps) { mountFps(this.gun, this.cam, this.ch.root.parent, this.recoil, this.vm, this.off ? -1 : 1, K.sights); }
     // is the crosshair on something?
     this.aimOn = K.gun && !!this.aim && K.scope ? rail(this.aim.o, this.aim.d, targets, { range: RIFLE.reach, world: this.world }).hits.length > 0 : !!(K.gun && this.aim) && shotgun(this.aim.o, this.aim.d, targets, { range: GUN_REACH, spread: 0, pellets: 1, world: this.world }).hits.size > 0;
     // (waiting for a blow, the blade is up: chars/temporal.js raise)

@@ -1072,6 +1072,8 @@ body.photo-mode .radio-banner, body.photo-mode .toasts { display: none !importan
 
 /* ---------- the title screen and attract mode (ui/titleScreen.js) ---------- */
 body.title-on #ui, body.title-on .wanted, body.title-on .toasts, body.title-on #overlay, body.title-on .ship-hud, body.title-on .sh-btns, body.title-on .radio-banner { display: none !important; }
+/* (behind the loading screen of an early START they are there, unseen: the browser paints them for the first time then, which stops everything for a moment) */
+body.title-on.title-under #ui, body.title-on.title-under .wanted, body.title-on.title-under .toasts, body.title-on.title-under .radio-banner, body.title-on.title-under #overlay, body.title-on.title-under .ship-hud, body.title-on.title-under .sh-btns { display: revert-layer !important; }
 /* (its own looks: ui/title.css) */
 
 /* ================= EDEN: the navigation table, station panels, expedition report, warp ================= */

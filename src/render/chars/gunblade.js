@@ -3,8 +3,8 @@ import { audio } from '../../audio/audio.js';
 import { setArm } from './handIK.js';
 import { RAGE_COLOR, shotgun } from './bladeKit.js';
 
-// SWORD AND PISTOL AT ONCE: how the Duelist fights. The sword is in the right hand and the pistol in the left, always, whichever
-// of the two is the weapon just then. The cuts are the katana pack's (katana.js); the left arm is led from here, over the clip:
+// SWORD AND PISTOL AT ONCE: how the Duelist fights. The sword is in the right hand and the pistol in the left, while the
+// sword is the weapon. With the pistol as the weapon the sword is in its scabbard. The cuts are the katana pack's (katana.js); the left arm is led from here, over the clip:
 // where the hand is, which way the barrel looks, how it is turned.
 //
 // The sword does the cutting. The pistol has one thing to say, and says it once: when a cut throws somebody back, it is fired after
@@ -85,7 +85,7 @@ const turnW = (b, q) => { b.parent.getWorldQuaternion(_pq); b.quaternion.premult
 const poseOf = (s, mark, P) => (s.pose === 'back' && mark?.pos && (mark.pos.x - P.x) * Math.sin(P.yaw) + (mark.pos.z - P.z) * Math.cos(P.yaw) > 0.1 ? 'under' : s.pose);
 const _pq = new THREE.Quaternion(), _r = new THREE.Quaternion(), _up = V(0, 0, 0), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _bq = new THREE.Quaternion(), _m = new THREE.Matrix4(), _x = V(0, 0, 0), _y = V(0, 0, 0), _z = V(0, 0, 0), _sh = V(0, 0, 0), _w = V(0, 0, 0), _e = V(0, 0, 0), _p = V(0, 0, 0), _s = V(0, 0, 0);
 export class OffHand {
-  constructor(S) { this.S = S; this.at = V(0.16, 0.2, -0.8); this.q = new THREE.Quaternion(); this.w = 0; this.kick = 0; this.turn = 0; this.arm = 0; this.body = 0; this.point = null; this.pointT = 0; this.dir = V(0, 0, 1); this.swordK = 0; this.tw = 0; this.pole = V(0.5, -0.5, -0.8); this.nod = new THREE.Quaternion(); this.chest = null;
+  constructor(S) { this.S = S; this.at = V(0.16, 0.2, -0.8); this.q = new THREE.Quaternion(); this.w = 0; this.kick = 0; this.turn = 0; this.arm = 0; this.body = 0; this.point = null; this.pointT = 0; this.dir = V(0, 0, 1); this.tw = 0; this.pole = V(0.5, -0.5, -0.8); this.nod = new THREE.Quaternion(); this.chest = null;
     const nb = (b) => S.ch.vrm?.humanoid?.getNormalizedBoneNode(b), leg = nb('leftUpperLeg'); this.legs = [leg, nb('rightUpperLeg')]; this.face = leg && leg.position.x < 0 ? -1 : 1; } // (older models look the other way along their bones)
 
   // ---- what the move has to say about it
@@ -137,13 +137,13 @@ export class OffHand {
 
   // ---- the pose, after the clip and before the mesh
   pose(dt) {
-    const S = this.S, L = S.hands?.left, R = S.hands?.right; if (!L?.ok || !S.armL[0]) return;
+    const S = this.S, L = S.hands?.left; if (!L?.ok || !S.armL[0]) return;
     dt = Math.min(dt, 0.05); this.kick = Math.max(0, this.kick - dt * 7); this.pointT = Math.max(0, this.pointT - dt); if (this.turn > 0) this.turn = Math.max(0, this.turn - dt / 0.34);
     const a = S.act, n = S.ch.currentName || '', gun = S.held === 'gun', yaw = S.ch.root.rotation.y, ek = (v) => 1 - Math.exp(-dt * v); L.trigger(Math.min(1, this.kick));
     // (on guard the pistol is put away and both hands are on the sword)
     const block = a?.kind === 'guard' || n.startsWith('k_block');
     if (block !== this.put) { this.put = block; if (block) { S.holsterGun(); S.gun.visible = !S.stance; } else { S.handL.add(S.gun); S.gun.scale.set(1, 1, 1); S.gun.visible = true; S.twoK = 0; this.w = 0; } }
-    if (block) { S.seatKatana(); this.body += (0 - this.body) * ek(16); this.swordK *= 1 - ek(20); return; }
+    if (block) { S.seatKatana(); this.body += (0 - this.body) * ek(16); return; }
     // what it should be doing
     const W = { x: S.ch.root.position.x, z: S.ch.root.position.z, yaw }; let name = 'low', s = null, mark = null, want = 1, live = false, quick = 15;
     if (a?.kind === 'move' && a.mv.shots) {
@@ -196,7 +196,6 @@ export class OffHand {
     }
     // the pistol in it, turned about the finger before the last shot
     const g = S.gun; if (g.parent === S.handL) { g.quaternion.copy(L.q); g.position.copy(L.centre); if (this.turn > 0) { const u = 1 - this.turn, e = u * u * (3 - 2 * u); g.quaternion.multiply(_q.setFromAxisAngle(V(0, 0, 1), -e * Math.PI * 4)); L.curl(0.95 - 0.5 * Math.sin(u * Math.PI)); } }
-    this.blade(dt, gun, R, yaw, ek);
   }
   // the hand on its way to where it should be: round the shoulder, not through it, by way of the front, and no faster than an arm goes.
   // And the elbow: below the arm when that is up, behind it when it hangs
@@ -207,15 +206,5 @@ export class OffHand {
     at.copy(a).multiplyScalar(l0 + (l1 - l0) * k); if (at.x < 0 && at.z < 0.2) at.z += (0.2 - at.z) * Math.min(1, -at.x * 4);
     const h = THREE.MathUtils.smoothstep(-a.y, 0.72, 0.95); this.pole.lerp(V(0.55 - 0.1 * h, -1 + 0.75 * h, -0.2 - 0.8 * h), Math.min(1, dt * 16));
   }
-  // with the pistol as the weapon, the sword is held low and back out of its way
-  blade(dt, gun, R, yaw, ek) {
-    const S = this.S; this.swordK += ((gun && !S.act ? 1 : 0) - this.swordK) * ek(12); if (this.swordK < 0.01 || !R?.ok) return; const [up, lo, hd] = S.armR; for (const b of S.armR) b.updateWorldMatrix(true, false); _sh.setFromMatrixPosition(up.matrixWorld);
-    const len = _sh.distanceTo(_p.setFromMatrixPosition(lo.matrixWorld)) + _p.distanceTo(_w.setFromMatrixPosition(hd.matrixWorld)), aim = S.aimK * S.aimK, sway = Math.sin(S.now * 1.7) * 0.03; _bq.setFromAxisAngle(UP, yaw);
-    const Y = V(-0.42 - 0.16 * aim, -0.5 + 0.06 * aim + sway, -0.74).normalize(), X = V(-0.2, -1, 0.3); X.addScaledVector(Y, -X.dot(Y)).normalize(); _q.setFromRotationMatrix(_m.makeBasis(X, Y, V(0, 0, 0).crossVectors(X, Y))).premultiply(_bq).multiply(_q2.copy(R.q).invert());
-    const at = _w.set(-0.26 - 0.1 * aim, -0.84 + 0.05 * aim, -0.06 - 0.14 * aim).multiplyScalar(len).applyQuaternion(_bq).add(_sh).sub(_p.copy(R.centre).applyQuaternion(_q)); setArm(up, lo, hd, at, _q, _z.set(-0.6, -0.3, -1).applyQuaternion(_bq), this.face, this.swordK, (this.rollR ||= {}));
-  }
   two(n) { const m = this.S.ch.katana.meta.clips[n]?.two, a = this.S.ch.current; return m && a ? m[Math.min(m.length - 1, Math.floor(a.time * 30))] || 0 : 0; }
 }
-// through the sights: the sword's blade up at the right of the picture (the pistol is at the left: gunView.js)
-const FPS = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.95, -0.2, -0.62));
-export function bladeFps(k, cam, vm) { if (k.parent !== cam) { cam.add(k); k.scale.set(1, 1, 1); } k.position.set(0.3 + (vm?.x || 0), -0.34 + (vm?.y || 0), -0.5); k.quaternion.copy(FPS); }
