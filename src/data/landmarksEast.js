@@ -28,7 +28,7 @@ export const LANDMARKS_EAST = [
   // (its foot is an outline of straight walls; the origin is the middle of the V between its point and its sail)
   { id: 'burjalarab', name: 'Burj Al Arab', lat: 25.141416, lon: 55.185188, clear: 14, also: [[35.1, -26.8, 14]], heading: 128, far: 30000, flood: 0xeaf4ff, lit: 0.55, kit,
     solid: [[0, 34, 72, 24, 200], [0, 10, 52, 24, 200], [0, -14, 30, 24, 200], [0, -37, 12, 24, 200], [0, 55, 60, 18, 5]] },
-  // (the hotel's three towers and the ship across them; its mall and podium stay the map's)
+  // (the hotel's three towers and the ship across them; its mall and podium are landmarksSingapore.js's)
   { id: 'mbs', name: 'Marina Bay Sands', lat: 1.2835, lon: 103.8607, clear: 0, also: [[-1, 10, 14], [-57.5, -92, 14], [32, 116, 14], [8.3, 61, 14]], heading: 0, far: 30000, flood: 0xfff0dc, lit: 0.45, kit,
     solid: [[-57.5, -92.2, 30, 58, 193, -6, 34.6], [-1.1, 9.9, 30, 61, 193, -6, 24.8], [33, 106.5, 28, 58, 193, -6, 15.7]] },
   { id: 'merlion', name: 'Merlion', lat: 1.286784, lon: 103.854505, clear: 6,
