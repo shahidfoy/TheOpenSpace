@@ -16,6 +16,16 @@ export function testTube(B, x, y, z, color, fill = 0.6, k = 1) {
   B.add(D.clear, once('tube', () => turned([[0, 0], [0.5, 0.06], [0.86, 0.2], [1, 0.42], [1, 9.4], [1.22, 9.5], [1.2, 9.7]], 12)), x, y, z, { sx: r, sz: r, sy: h / 9.7 });
   B.add(D.liquid, once('fill', () => turned([[0, 0], [0.5, 0.06], [0.86, 0.2], [1, 0.42], [1, 9.4], [0, 9.4]], 10)), x, y + 0.004, z, { sx: r * 0.84, sz: r * 0.84, sy: (h / 9.7) * fill, color });
 }
+// a large tube with coloured layers in it, from the bottom up, and a rack of them (the sorting bench)
+export function layered(B, x, z, ry, tubes, y = 0) {
+  const D = decorMats(), R = B.at(x, y, z, ry), w = tubes.length * 0.15 + 0.06, r = 0.05;
+  R.add(D.ivory, new THREE.BoxGeometry(w, 0.03, 0.17), 0, 0.015, 0).add(D.ivory, new THREE.BoxGeometry(w, 0.014, 0.15), 0, 0.2, 0); for (const s of [-1, 1]) R.add(D.gold, new THREE.BoxGeometry(0.016, 0.21, 0.15), s * (w / 2), 0.105, 0);
+  tubes.forEach((cs, i) => {
+    const u = (i - (tubes.length - 1) / 2) * 0.15;
+    R.add(D.clear, once('big', () => turned([[0, 0], [0.5, 0.06], [0.86, 0.3], [1, 0.8], [1, 8.4], [1.18, 8.5], [1.16, 8.7]], 18)), u, 0.03, 0, { s: r });
+    cs.forEach((color, j) => R.add(D.liquid, once('layer', () => new THREE.CylinderGeometry(0.86, 0.86, 1.72, 16)), u, 0.03 + r * (1.2 + j * 1.74), 0, { s: r, color }));
+  });
+}
 // a rack of n × rows tubes
 export function tubeRack(B, x, z, ry, n = 7, rows = 2, sd = 1, y = 0) {
   const D = decorMats(), R = B.at(x, y, z, ry), w = n * 0.085 + 0.05, d = rows * 0.09 + 0.03;

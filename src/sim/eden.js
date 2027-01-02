@@ -42,7 +42,7 @@ function fresh() {
     plots: Array.from({ length: MAX_PLOTS }, () => ({ sp: null, at: 0 })),
     found, display: ['heartstone'],
     upgrades: { hydro: 0, beds: 0, scanner: 0, lab: 0 },
-    analysis: null, log: [], visits: {}, mixes: {}, lastMix: null, pets: 0, ember: 0, grown: {}, // (ember: which form the fox is in, 1 its galaxy)
+    analysis: null, log: [], visits: {}, mixes: {}, lastMix: null, sort: null, pets: 0, ember: 0, grown: {}, // (ember: which form the fox is in, 1 its galaxy; sort: the sorting bench, ui/sortBench.js)
     ride: { car: null, bike: null }, suit: 'factory', nav: { recent: [], saved: [], last: null },
   };
 }

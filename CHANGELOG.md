@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.88.0] - 2027-01-02
+
+### Added
+
+- **A quiet game in Eden's Research Lab.** At the new sorting bench, pour coloured liquids from flask to flask until every colour has one to itself. There is no clock and no score: undo as much as you like, ask for a hint or take a spare flask. Every level can be solved, they grow slowly from three colours to ten, and each earns 2 RD. SHAPES puts a mark on each colour if some look alike to you.
+
 ## [0.87.0] - 2027-01-02
 
 ### Added
@@ -2279,7 +2285,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.87.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.88.0...HEAD
+[0.88.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.87.0...v0.88.0
 [0.87.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.86.0...v0.87.0
 [0.86.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.3...v0.86.0
 [0.85.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.2...v0.85.3
