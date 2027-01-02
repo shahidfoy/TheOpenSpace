@@ -3,7 +3,7 @@
 // from the far end (a hiss that is everywhere is only noise), and gone two rooms away.
 //
 //   audio.garden.set({ near 0..1, fall 0..1, pan -1..1 } or null)   (per frame aboard Eden)
-//   audio.garden.step(k) .plop(k) .throwFood() .purr(k) .mrrp(fox) .pour()
+//   audio.garden.step(k) .plop(k) .throwFood() .purr(k) .mrrp(fox) .pour() .fill(from, to, secs) .glass(i)
 
 // where the purring cat breathes in (s), and where the recording ends. A purr goes from one breath to another, so it is never cut short
 export const BREATHS = [0, 1.49, 2.75, 3.95, 5.5];
@@ -73,6 +73,13 @@ export class Garden {
   plop(k = 0.5) { if (!this.can) return; this.drop(rnd(330, 620), 0.06 * k + 0.03); this.wash(800, 420, 0.09, 0.05 * k); }
   throwFood() { if (!this.can) return; for (let i = 0; i < 9; i++) this.drop(rnd(700, 1700), rnd(0.01, 0.025), undefined, 0.35 + i * 0.045 + rnd(0, 0.05)); }
   pour() { if (!this.can) return; for (let i = 0; i < 16; i++) this.drop(380 + i * 38 + rnd(-40, 40), rnd(0.02, 0.05), undefined, i * 0.055 + rnd(0, 0.03)); this.wash(2400, 5200, 0.9, 0.03, 0.6, 0.85); }
+  // a flask filling up from so full to so full (0..1): the fuller, the higher it gurgles
+  fill(from, to, secs) { if (!this.can) return; const n = Math.max(3, Math.round(secs * 20)); for (let i = 0; i < n; i++) { const k = i / n; this.drop((340 + (from + (to - from) * k) * 520) * rnd(0.92, 1.08), rnd(0.014, 0.034), undefined, 0.08 + k * secs + rnd(0, 0.02)); } this.wash(700 + from * 900, 900 + to * 1300, secs + 0.15, 0.022, 0.8, 0.05); }
+  // a full one is stopped: a glass touched, soft, each colour its own note of one scale
+  glass(i = 0) {
+    if (!this.can) return; const c = this.A.ctx, f = 523.25 * 2 ** ([0, 2, 4, 7, 9][i % 5] / 12 + (i > 4 ? 1 : 0));
+    for (const [m, vol, len, at] of [[1, 0.07, 1.3, 0], [2.76, 0.014, 0.5, 0], [1.5, 0.04, 1.4, 0.14]]) { const t = c.currentTime + at, o = c.createOscillator(), g = c.createGain(); o.frequency.value = f * m; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + len); o.connect(g).connect(this.A.bus.sfx); o.start(t); o.stop(t + len + 0.02); o.onended = () => g.disconnect(); }
+  }
   // a cat that likes what you're doing: three or four breaths. k: how deep its voice is (under 1: a big cat)
   async purr(k = 1) {
     if (!this.can) return;

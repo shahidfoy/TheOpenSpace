@@ -1,0 +1,18 @@
+/* THE SORTING BENCH in Eden's lab (ui/sortBench.js): the flasks are buttons, drawn by the canvas that lies over them */
+.ev-panel.k-sort .evp-box { width: min(680px, calc(100vw - 24px)); max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); }
+.sb { user-select: none; -webkit-user-select: none; }
+.sb-table { position: relative; margin-top: 26px; }
+.sb-flasks button { position: absolute; padding: 0; background: none; border: 0; border-radius: 14px; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.sb-flasks button.to { background: radial-gradient(ellipse at 50% 55%, rgba(127,230,255,0.38), transparent 70%); animation: sbLit 1.4s ease-in-out infinite; }
+@keyframes sbLit { 50% { opacity: 0.45; } }
+.sb-table canvas { position: absolute; pointer-events: none; }
+.evp-box .sb-say { min-height: 20px; margin: 10px 0 0; text-align: center; color: #bff2ff; }
+.sb-tools { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 8px; }
+.sb-tools button { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 48px; padding: 5px 2px; font-family: var(--ui); font-size: 11px; letter-spacing: 0.06em; color: #dff6ff; background: rgba(127,230,255,0.06); border: 1px solid rgba(127,230,255,0.24); cursor: pointer; touch-action: manipulation; }
+.sb-tools i { font-style: normal; font-size: 17px; line-height: 1; }
+.sb-tools button:disabled { opacity: 0.35; cursor: default; }
+.sb-tools [aria-pressed=true] { color: #04121a; background: #7fe6ff; }
+@media (hover: hover) { .sb-tools button:hover:not(:disabled, [aria-pressed=true]) { background: rgba(127,230,255,0.18); } }
+@media (prefers-reduced-motion: reduce) { .sb-flasks button.to { animation: none; } }
+/* (a phone on its side: the flasks and the tools, without scrolling) */
+@media (max-height: 480px) { .ev-panel.k-sort .evp-box { padding: 10px 20px; max-height: calc(100vh - 12px); max-height: calc(100dvh - 12px); } .sb > .evp-kick, .sb > .evp-sub { display: none; } .sb-table { margin-top: 10px; } .evp-box .sb-say { margin-top: 2px; } .sb-tools { margin-top: 2px; } .sb-tools button { min-height: 44px; } }

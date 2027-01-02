@@ -6,16 +6,17 @@ import { ROOM } from './layout.js';
 import { label } from '../worlds/area.js';
 import { itemModel } from './props.js';
 import { Batch, archShape, armour, bake, decorMats, extrude, hoop, inlay, line, onWall, readout, ribs, rosette, screenMat, seg, shieldShape, turned, workstation } from './decor.js';
-import { TINTS, bubbleCloud, burner, centrifuge, microscope, petri, stand, still, testTube, tubeRack, vessel } from './labware.js';
+import { TINTS, bubbleCloud, burner, centrifuge, layered, microscope, petri, stand, still, testTube, tubeRack, vessel } from './labware.js';
 import { wallChart } from './charts.js';
 import { lean } from '../lean.js';
 import { eden } from '../../sim/eden.js';
 import { COLLECTIBLE } from '../../data/collectibles.js';
 import { REAGENTS, mixture } from '../../data/reagents.js';
+import { sortText } from '../../ui/sortBench.js';
 
 // THE RESEARCH LAB: pale plates and ivory ribs, and work going on everywhere. The analysis chamber stands in the middle
 // (the sample being analysed turns in its beam while the scan rings sweep it); two chemistry benches west of it, with
-// the flask you can mix reagents in; instruments and the cold store to the east, specimen tanks along the window; a wall of
+// the flask you can mix reagents in on the one, colours to sort on the other; instruments and the cold store to the east, specimen tanks along the window; a wall of
 // sample tubes; the research terminal that spends research data on Eden's upgrades, the gene bench, and the doorway to the
 // holo-sim.
 
@@ -91,7 +92,11 @@ export function buildLab(A, view, ctx) {
   A.interact.push({ pos: V(27.7, 0, 23.5), r: 1.7, text: 'Chemistry bench · mix two reagents', act: 'mix' }, { pos: V(24.7, 0, 24.6), r: 1.5, text: 'Chemistry bench · mix two reagents', act: 'mix' });
   const cl = label('CHEMISTRY BENCH', '', '#c9a8ff'); cl.position.set(26.2, 2.9, 24.8); cl.scale.set(2.4, 0.6, 1); S.add(cl);
   // the second bench: microscopes, cultures, measuring glass
-  microscope(b2, -2.0, 0.1, 0.3, T); microscope(b2, -0.9, 0.05, -0.2, T); tubeRack(b2, 0.35, -0.3, 0.05, 9, 2, 6, T); tubeRack(b2, 0.3, 0.32, -0.06, 6, 1, 3, T);
+  microscope(b2, -2.0, 0.1, 0.3, T); microscope(b2, -0.9, 0.05, -0.2, T); tubeRack(b2, 0.35, -0.3, 0.05, 9, 2, 6, T);
+  // (and the flasks of the sorting bench, in the middle of it: ui/sortBench.js)
+  { const [r, b, y, g] = ['#ee3348', '#2f6bff', '#ffd83a', '#35b85c']; layered(b2, 0.3, 0.36, 0, [[r, y, b, g], [b, b, b, b], [g, r, y], [y, g], [r, b, g, y], []], T); }
+  for (const x of [27.7, 24.7]) A.interact.push({ pos: V(x, 0, 32.4), r: 1.6, text: sortText, act: 'sort' });
+  const sb = label('SORTING BENCH', '', '#c9a8ff'); sb.position.set(26.2, 2.9, 32.6); sb.scale.set(2.4, 0.6, 1); S.add(sb);
   for (let i = 0; i < 5; i++) petri(b2, -1.62 + (i % 3) * 0.2, T, 0.34 + Math.floor(i / 3) * 0.2, TINTS[(i * 2 + 1) % 8], i + 1);
   for (let i = 0; i < 3; i++) vessel(b2, 'cylinder', 1.1 + i * 0.16, T, -0.36, TINTS[i * 2], { k: 1 + i * 0.12, fill: 0.4 + i * 0.2 });
   vessel(b2, 'beaker', 1.3, T, 0.1, '#5a8cff', { k: 1.15, fill: 0.8, bubbles }); vessel(b2, 'beaker', 1.05, T, 0.4, '#ffd45a', { k: 0.9, fill: 0.4 }); vessel(b2, 'conical', 1.62, T, 0.36, '#6be070', { k: 1.2 }); vessel(b2, 'conical', 1.9, T, -0.3, '#8a5cff', { k: 1.4, fill: 1, bubbles }); vessel(b2, 'round', 2.25, T, 0.2, '#ff4f6e', { k: 1.2 });
