@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.91.0] - 2027-01-02
+
+### Added
+
+- The Duelist can aim the pistol. Press R for the pistol, hold the right button to look down its sights and click left to shoot. On touch screens the BLOCK button becomes AIM.
+- Dash or jump away from a foe as the Duelist and it is a step back, with one shot on the way.
+- The Medium throws stars: three from one flick of the wrist, spread out flat like a fan. They take the place of the paper charms.
+- The Sniper's rifle goes on the back after a few seconds of running, and is in hand again as soon as you stop, aim, shoot or reload.
+
+### Changed
+
+- The Duelist's sword leads every combo. The pistol fires only when a blow throws a foe back.
+- The Medium's fan has attacks of its own. None of them is a sword's any more.
+
+### Fixed
+
+- Running is smoother for every class. The hips jumped up a little at each step.
+- The third cut in the air comes when attack is held. The second ended too soon for it.
+
 ## [0.90.0] - 2027-01-02
 
 ### Added
@@ -2335,7 +2354,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.90.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.91.0...HEAD
+[0.91.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.90.0...v0.91.0
 [0.90.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.89.1...v0.90.0
 [0.89.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.89.0...v0.89.1
 [0.89.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.88.0...v0.89.0

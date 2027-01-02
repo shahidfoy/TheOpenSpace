@@ -5,28 +5,31 @@ import { RAGE_COLOR, shotgun } from './bladeKit.js';
 
 // SWORD AND PISTOL AT ONCE: how the Duelist fights. The sword is in the right hand and the pistol in the left, always, whichever
 // of the two is the weapon just then. The cuts are the katana pack's (katana.js); the left arm is led from here, over the clip:
-// where the hand is, which way the barrel looks, how it is turned. Every cut has shots of its own, timed to the swing.
+// where the hand is, which way the barrel looks, how it is turned.
+//
+// The sword does the cutting. The pistol has one thing to say, and says it once: when a cut throws somebody back, it is fired after
+// them while they are still in the air. It is fired as well when the Duelist is the one who goes back (backFrom). A cut that throws nobody has no shot, and neither has one that missed.
 //
 //   the line (attack, attack …)
-//     1 Opening Word   a cut across, and a shot from under the sword arm as it passes
-//     2 Second Opinion back across, and two shots, one over the other
-//     3 Full Circle    a turn with the blade out, a shot for each of three foes on the way round
-//     4 Fine Print     a thrust, and a shot along the blade
-//     5 Last Word      two great cuts, the pistol turned once about the finger, and a blast that pushes you back
+//     1 Opening Word   a cut across
+//     2 Second Opinion back across
+//     3 Full Circle    a turn with the blade out
+//     4 Fine Print     a thrust
+//     5 Last Word      two great cuts that throw them back, the pistol turned once about the finger, and the shot
 //   a pause after the second or the third, and then attack: the other line
-//     1 Waltz          a turning step with the sword held out of the way, four shots
-//     2 Counterpoint   cut, shot, cut, shot
-//     3 Encore         both edges at once, and a blast
+//     1 Waltz          a turning step, the sword held out
+//     2 Counterpoint   cut and cut
+//     3 Encore         both edges at once, and the shot
 //   on guard         the pistol is put away: both hands on the sword
-//   running          a cut in passing and a shot behind the back, without looking
-//   upward           a rising cut, two shots after whoever it lifts
-//   in the air       cut and shot, cut and shot, and a turn that rains six
-//   frenzied         the whirlwind shoots too, at whoever is out of the blade's reach
+//   running          a cut in passing
+//   upward           a rising cut, and the shot after whoever it lifts
+//   in the air       cut, cut, and a third that throws them down, and the shot
+//   stepping back    a dash or a jump away from whoever is near (sword out): eyes on them all the while, and one shot
+//   frenzied         the whirlwind is the sword's alone
 //
-// A shot: { at: when, in parts of the swing (0 its start, 1 its end; more: after it), pose, far: not the one being cut but another,
-//   blast: a handful at once, and it throws whoever it hits }. They cost no ammunition.
+// A shot: { at: when, in parts of the swing (0 its start, 1 its end; more: after it), pose, down }. It costs no ammunition.
 const V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0), clamp = THREE.MathUtils.clamp;
-const SHOT = { dmg: 3, blast: 3.2, range: 26, far: 15, lead: 0.17, hold: 0.16 };
+const SHOT = { dmg: 26, range: 26, lead: 0.17, hold: 0.22, up: 0.5 }; // up: how long before it the pistol comes up
 // where the left hand is, from its shoulder (forward, left, up; 1: an arm's length); dir: where the barrel looks when it looks at
 // nobody; roll: the gun turned over on its side; aim: how far the hand goes out along the line to who is shot at
 export const POSES = {
@@ -43,24 +46,22 @@ export const POSES = {
 
 // span: one stretch of a clip as a move; chain: a clip's hits one after another (katana.js)
 export function gunblade(meta, rm, B, span, chain) {
-  const one = (clip, a, b, o, extra) => span(meta, rm, clip, a, b, { ...o, speed: (o.speed || 1) * B.speed, extra }), first = chain(meta, rm, 'k_combo1', { speed: 1.2 * B.speed, minPeak: 25, gap: 0.09, limit: 5, base: { dmg: 12 }, last: {} });
+  const one = (clip, a, b, o, extra) => span(meta, rm, clip, a, b, { ...o, speed: (o.speed || 1) * B.speed, extra }), first = chain(meta, rm, 'k_combo1', { speed: 1.2 * B.speed, minPeak: 25, gap: 0.09, limit: 5, base: { dmg: 16 }, last: {} });
   const S = (mv, name, ...shots) => Object.assign(mv, { name, shots });
   return {
     ground: [
-      S(first[0], 'Opening Word', { at: 1.05, pose: 'under' }),
-      S(first[1], 'Second Opinion', { at: 0.95, pose: 'aim' }, { at: 1.35, pose: 'flat' }),
-      S(one('k_combo5', 3, 3, { lead: 0.1, tail: 0.14, speed: 1.1 }, { dmg: 13, cone: Math.PI, rangeM: 2.5 }), 'Full Circle', { at: 0.3, pose: 'wide', far: true }, { at: 0.6, pose: 'wide', far: true }, { at: 1, pose: 'aim', far: true }),
-      S(one('k_thrust', 5, 5, { lead: 0.16, tail: 0.32, speed: 0.95 }, { dmg: 14 }), 'Fine Print', { at: 1.7, pose: 'aim' }),
-      S(one('k_combo1', 5, 6, { lead: 0.12, tail: 0.6, speed: 1.05 }, { dmg: 22, finisher: true, hitstop: 0.1, twirl: 0.1 }), 'Last Word', { at: 2, pose: 'aim', blast: true }),
+      S(first[0], 'Opening Word'),
+      S(first[1], 'Second Opinion'),
+      S(one('k_combo5', 3, 3, { lead: 0.1, tail: 0.14, speed: 1.1 }, { dmg: 18, cone: Math.PI, rangeM: 2.5 }), 'Full Circle'),
+      S(one('k_thrust', 5, 5, { lead: 0.16, tail: 0.32, speed: 0.95 }, { dmg: 18 }), 'Fine Print'),
+      S(one('k_combo1', 5, 6, { lead: 0.12, tail: 0.6, speed: 1.05 }, { dmg: 26, finisher: true, hitstop: 0.1, twirl: 0.1 }), 'Last Word', { at: 2, pose: 'aim' }),
     ],
     pause: [
-      S(one('k_swirl', 1, 1, { lead: 0.14, tail: 0.1, speed: 1.15 }, { dmg: 10, cone: Math.PI }), 'Waltz', { at: 0.12, pose: 'wide', far: true }, { at: 0.38, pose: 'wide', far: true }, { at: 0.66, pose: 'aim' }, { at: 0.95, pose: 'flat' }),
-      S(one('k_combo3', 1, 2, { lead: 0.1, tail: 0.25, speed: 1.1 }, { dmg: 15 }), 'Counterpoint', { at: 0.42, pose: 'under' }, { at: 1.05, pose: 'aim' }),
-      S(one('k_double_slash', 1, 1, { lead: 0.2, tail: 0.7, speed: 1.05 }, { dmg: 28, finisher: true, hitstop: 0.12, twirl: 0.1 }), 'Encore', { at: 1.55, pose: 'aim', blast: true }),
+      S(one('k_swirl', 1, 1, { lead: 0.14, tail: 0.1, speed: 1.15 }, { dmg: 16, cone: Math.PI }), 'Waltz'),
+      S(one('k_combo3', 1, 2, { lead: 0.1, tail: 0.25, speed: 1.1 }, { dmg: 21 }), 'Counterpoint'),
+      S(one('k_double_slash', 1, 1, { lead: 0.2, tail: 0.7, speed: 1.05 }, { dmg: 34, finisher: true, hitstop: 0.12 }), 'Encore', { at: 1.9, pose: 'aim' }),
     ],
-    run: [{ at: 1.05, pose: 'back' }],
-    launch: [{ at: 0.9, pose: 'aim' }, { at: 1.35, pose: 'flat' }],
-    air: [[{ at: 1, pose: 'aim' }], [{ at: 1, pose: 'flat' }], [0.1, 0.28, 0.46, 0.64, 0.82, 1].map((at, i) => ({ at, pose: i % 2 ? 'aim' : 'wide', far: i % 2 === 0, down: true }))],
+    run: [], launch: [{ at: 0.97, pose: 'aim' }], air: [[], [], [{ at: 1.3, pose: 'aim', down: true }]],
   };
 }
 // when a shot goes off, in seconds of its move
@@ -89,19 +90,30 @@ export class OffHand {
 
   // ---- what the move has to say about it
   begin(a) { a.shot = 0; a.mark = null; a.twirled = false; this.turn = 0; }
+  // whoever the stick goes away from, if they are near: then a dash or a jump is a step back
+  backFrom(P, I, d, targets) {
+    if (Math.hypot(I.move.x, I.move.y) < 0.35) return null; let best = null, bd = 9;
+    for (const t of targets) { if (!t.alive || Math.abs(t.pos.y - P.pos.y) > 2.5) continue; const l = Math.hypot(t.pos.x - P.pos.x, t.pos.z - P.pos.z); if (l < bd) { bd = l; best = t; } }
+    return best && (best.pos.x - P.pos.x) * d.x + (best.pos.z - P.pos.z) * d.z < -0.5 * bd ? best : null;
+  }
+  // one shot at them on the way (not one after another: hopping about is no way to shoot)
+  parting(P, targets, foe, now) {
+    if (now < (this.nextT || 0)) return; this.nextT = now + 0.8; this.fire(P, targets, { pose: 'aim' }, { mark: foe }); this.point = foe.pos.clone().setY(foe.pos.y + (foe.height || 1.7) * 0.62).sub(_sh).normalize(); this.pointT = 0.28;
+  }
   // the move is not over while there is a shot to come
-  over(a) { const L = a.mv.shots; return L?.length ? when(a.mv, L[L.length - 1]) + 0.07 : 0; }
-  // whom it is for: who is being cut, or another
+  over(a) { const L = a.mv.shots; return L?.length && this.threw() ? when(a.mv, L[L.length - 1]) + 0.07 : 0; }
+  // has this cut thrown anybody?
+  threw() { return this.S.hits.size > 0; }
+  // whom it is for: who was thrown, or whoever is in front
   target(P, targets, s, a) {
-    if (!s.far && a.target?.alive) return a.target;
+    const H = [...this.S.hits]; if (H.length) return H.includes(a.target) && a.target.alive ? a.target : H.find((t) => t.alive) || H[0]; // (who is done for is in the air as well)
     let best = null, bs = 1e9; const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw), c0 = this.chest ?? P.yaw;
     for (const t of targets) { if (!t.alive || Math.abs(t.pos.y - P.pos.y) > 9) continue; const dx = t.pos.x - P.pos.x, dz = t.pos.z - P.pos.z, d = Math.hypot(dx, dz); if (d > (s.far ? SHOT.far : SHOT.range)) continue; const c = (dx * fx + dz * fz) / Math.max(d, 0.01); if (!s.far && c < 0.3) continue; const k = d * (1.5 - 0.5 * c) + (t === a.target ? 12 : 0) + (a.shotAt?.has(t) ? 8 : 0) + (s.far ? Math.max(0, Math.abs(wrap(Math.atan2(dx, dz) - c0) - 0.5) - 1.4) * 9 : 0); /* (another: one the arm can reach from how the chest stands) */ if (k < bs) { bs = k; best = t; } }
     return best;
   }
   step(dt, P, targets, t) {
     const a = this.S.act, L = a.mv.shots; if (!L) return;
-    if (a.mv.whirl) { if ((a.wait = (a.wait ?? 0.12) - dt) < 0) { a.wait = 0.17; a.mark = this.target(P, targets, { far: true }, a); this.fire(P, targets, { pose: 'wide', far: true }, a); } return; }
-    const s = L[a.shot]; if (!s) return; const at = when(a.mv, s);
+    const s = L[a.shot]; if (!s || !this.threw()) return; const at = when(a.mv, s);
     if (a.mv.twirl && !a.twirled && t > at - 0.42) { a.twirled = true; this.turn = 1; }
     if (a.mark === null && t > at - SHOT.lead) { a.mark = this.target(P, targets, s, a) || false; if (a.mark) (a.shotAt ||= new Set()).add(a.mark); }
     if (t >= at) { this.fire(P, targets, s, a); a.shot++; a.mark = null; }
@@ -113,13 +125,12 @@ export class OffHand {
   }
   fire(P, targets, s, a) {
     const S = this.S, K = S.kit, M = S.cls.gun.dmg ?? 1; S.armL[0].getWorldPosition(_sh);
-    const o = _sh.clone(), d = this.lookAt(V(0, 0, 0), a.mark, P.yaw, s), res = shotgun(o, d, targets, s.blast ? { range: 9, spread: 0.24, pellets: 9, world: S.world } : { range: SHOT.range, spread: 0.012, pellets: 1, world: S.world });
-    for (const [t, n] of res.hits) S.hit(t, { dmg: (s.blast ? SHOT.blast : SHOT.dmg) * n * M, gun: true, off: true, heavy: !!s.blast, light: !s.blast, hitstop: s.blast ? 0.08 : 0.012 }, P, d);
+    const o = _sh.clone(), d = this.lookAt(V(0, 0, 0), a.mark, P.yaw, s), res = shotgun(o, d, targets, { range: SHOT.range, spread: 0.012, pellets: 1, world: S.world });
+    for (const [t, n] of res.hits) S.hit(t, { dmg: SHOT.dmg * n * M, gun: true, off: true, heavy: true, hitstop: 0.05 }, P, d);
     const g = S.gun, col = K.raging ? RAGE_COLOR : S.skin?.gun ?? S.glow; g.updateWorldMatrix(true, false); const from = g.localToWorld(_w.copy(g.userData.muzzle)).clone(); if (!(from.distanceTo(o) < 1.6)) from.copy(o).addScaledVector(d, 0.5);
     for (const q of res.shots) S.bullets.fire(from, q.to, { kind: q.kind, n: q.n, color: col });
-    S.fx.sparksAt(from, s.blast ? 18 : 5, { dir: d, spread: s.blast ? 0.7 : 0.45, speed: s.blast ? 11 : 7, life: 0.13, width: 0.027, grav: 0, color: col });
-    if (s.blast) { S.fx.ring(from, 1.1, { life: 0.22, color: col }); a.shove = 5.5; S.punchCb?.(0.5); }
-    audio.play(s.blast ? 'fan' : 'pistol', { vol: s.blast ? 0.95 : 0.6, gap: 0.03 }); g.userData.fire(); this.kick = s.blast ? 1.5 : 1; S.shake = Math.max(S.shake, s.blast ? 0.4 : 0.1); K.mark(s.blast ? 'offBlast' : 'offShot');
+    S.fx.sparksAt(from, 9, { dir: d, spread: 0.4, speed: 9, life: 0.13, width: 0.027, grav: 0, color: col });
+    audio.play('pistol', { vol: 0.85, gap: 0.03 }); g.userData.fire(); this.kick = 1.2; S.shake = Math.max(S.shake, 0.2); S.punchCb?.(0.3); K.mark('offShot');
   }
   // a friend's, as it is seen from here: the arm goes up along the shot
   seen(d) { this.point = d.clone().normalize(); this.pointT = 0.3; this.kick = 1; }
@@ -136,10 +147,13 @@ export class OffHand {
     // what it should be doing
     const W = { x: S.ch.root.position.x, z: S.ch.root.position.z, yaw }; let name = 'low', s = null, mark = null, want = 1, live = false, quick = 15;
     if (a?.kind === 'move' && a.mv.shots) {
-      s = a.mv.shots[a.shot] || (a.mv.whirl ? { pose: 'wide', far: true } : null); const at = s && !a.mv.whirl ? when(a.mv, s) : 0, near = a.mv.whirl || (s && S.t > at - SHOT.lead), was = a.mv.shots[a.shot - 1];
-      if (near) { mark = a.mark; name = poseOf(s, mark, W); live = true; quick = 30; } else if (was && S.t < when(a.mv, was) + SHOT.hold) { s = was; mark = a.last; name = poseOf(was, mark, W); live = true; } else name = a.mv.air ? 'trail' : s ? 'ready' : 'low';
+      s = (this.threw() && a.mv.shots[a.shot]) || null; const at = s ? when(a.mv, s) : 0, near = s && S.t > at - SHOT.lead, was = a.mv.shots[a.shot - 1];
+      if (near) { mark = a.mark; name = poseOf(s, mark, W); live = true; quick = 30; } else if (was && S.t < when(a.mv, was) + SHOT.hold) { s = was; mark = a.last; name = poseOf(was, mark, W); live = true; }
+      // (up by the face just before; through the cuts it hangs back out of the sword's way, and goes along with the clip's own arm)
+      else if (s && S.t > at - SHOT.up) name = 'ready'; else { name = a.mv.whirl ? 'low' : 'trail'; want = Math.max(0.4, this.two(n)); }
       if (a.mark) a.last = a.mark;
-    } else if (this.pointT > 0) { live = true; name = 'aim'; quick = 30; }
+    } else if (a?.kind === 'dash' && a.back) { live = true; name = 'aim'; mark = a.back; quick = 30; }
+    else if (this.pointT > 0) { live = true; name = 'aim'; quick = 30; }
     else if (gun) { if (S.aimK > 0.02 && !a) { live = true; name = 'aim'; quick = 40; want = S.aimK; } else want = n === 'idle' || n === 'k_idle' ? 1 : 0.25; }
     else if (a && a.kind !== 'art') want = 0; // (a dash, a blow taken: the clip has the arm)
     else if (n !== 'k_idle') want = n.startsWith('k_') ? Math.max(0.35, this.two(n)) : 0.3;

@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { charmTexture, papersOf } from './paper.js';
 import { lean } from '../lean.js';
 
-// The medium's two weapons, built in code like the katana and the scythe: a war fan whose leaves are blades, and paper
-// charms thrown from between the fingers; and the charms under way (charmsOf).
+// The medium's two weapons, built in code like the katana and the scythe: a war fan whose leaves are blades, and steel
+// stars thrown from between the fingers; and what is under way (charmsOf): the stars, and the paper charms of their arts.
 const std = (color, metalness, roughness, more = {}) => new THREE.MeshStandardMaterial({ color, metalness, roughness, ...more });
 // (what steel throws back at night stops short of the glow, as the katana's does)
 const calm = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(0.6) + totalEmissiveRadiance);\n#include <opaque_fragment>'); };
@@ -103,25 +103,33 @@ function merge(g, keep) {
   }
 }
 
-// THE CHARMS, in the pistol's frame: +X the way they will go, +Y up, the origin in the fist: a few of them spread between
-// the fingers. userData as the pistol's; fire(): those are gone, and the next ones slide up
-export function makeCharms(s = 1, glow = 0x4dffb0, o = {}) {
-  const g = new THREE.Group(), hand = new THREE.Group(), n = o.n ?? 4, w = (o.w ?? 0.056) * s, h = (o.h ?? 0.125) * s;
-  const paper = new THREE.MeshStandardMaterial({ map: o.map?.() || charmTexture(), side: THREE.DoubleSide, roughness: 0.85 }); paper.onBeforeCompile = calm; // (the same shader as the fan's leaves: there as soon as you reach for them)
-  const energy = std(0x06120c, 0, 0.5, { emissive: new THREE.Color(glow), emissiveIntensity: 0.9, side: THREE.DoubleSide });
-  const P = [], U = [], E = [], quad = (out, a, uv) => { for (const k of [0, 1, 2, 0, 2, 3]) { out.push(...a[k]); if (uv) U.push(...uv[k]); } };
-  for (let i = 0; i < n; i++) {
-    const a = -1.22 + (i / Math.max(1, n - 1)) * 1.1, c = Math.cos(a), q = Math.sin(a), z = (i - (n - 1) / 2) * 0.0042 * s, at = (x, y, dz = 0) => [x * c - y * q, x * q + y * c, z + dz + 0.012 * s * Math.sin((y / h) * 2)];
-    const y0 = 0.032 * s, y1 = y0 + h, t = 0.0035 * s, r = w / 2;
-    quad(P, [at(-r, y0), at(r, y0), at(r, y1), at(-r, y1)], [[0, 0], [1, 0], [1, 1], [0, 1]]);
-    for (const [x0, x1, b0, b1] of [[-r - t, -r, y0, y1 + t], [r, r + t, y0, y1 + t], [-r, r, y1, y1 + t]]) quad(E, [at(x0, b0), at(x1, b0), at(x1, b1), at(x0, b1)]);
+// THE THROWING STARS, in the pistol's frame: +X the way the fingers point, +Y up, the origin in the fist. Three of them, flat, one over the
+// other between the fingers, each turned a little further than the last. userData as the pistol's; fire(wait): those leave the hand
+// (wait: in so many seconds), and three more are there by the time it is back
+// o: points, body, dark (its two sides), hole
+export const STAR_R = 0.074, FLICK = 0.05; // how big one is; how long from the start of a throw until they leave the hand
+function starParts(r, { points = 4, body = 0xc4d6d4, dark = 0x55666a, hole = 0.16, edge = 0x4dffb0 } = {}) {
+  const P = [], C = [], c0 = new THREE.Color(body), c1 = new THREE.Color(dark), c2 = new THREE.Color(edge), rim = [], E = [], h = r * 0.05, tri = (a, b, c, col) => { P.push(...a, ...b, ...c); for (let k = 0; k < 3; k++) C.push(col.r, col.g, col.b); };
+  // (round it: a point, swept over to one side, then the notch before the next)
+  for (let k = 0; k < points; k++) { const a = (k / points) * 6.283, at = (q, d) => [Math.cos(a + q) * r * d, Math.sin(a + q) * r * d]; rim.push(at(0, 1), at((0.42 * 4) / points, 0.5), at((0.8 * 4) / points, 0.34), at((1.2 * 4) / points, 0.5)); }
+  const n = rim.length, top = (p, y) => [p[0], y, p[1]];
+  for (let k = 0; k < n; k++) {
+    const p = rim[k], q = rim[(k + 1) % n], li = (v) => { const l = Math.hypot(...v); return [v[0] / l * r * hole, v[1] / l * r * hole]; }, a = li(p), b = li(q), m = (v, w) => [v[0] * (1 - w), v[1] * (1 - w)], col = k % 2 ? c0 : c1, p1 = m(p, 0.1), q1 = m(q, 0.1);
+    for (const y of [1, -1]) { const f = y > 0 ? [0, 1, 2] : [0, 2, 1], T = (A, B, D, cc, out = tri) => { const v = [A, B, D]; out(v[f[0]], v[f[1]], v[f[2]], cc); }; T(top(a, y * h * 1.6), top(q1, y * h * 0.5), top(p1, y * h * 0.5), col); T(top(a, y * h * 1.6), top(b, y * h * 1.6), top(q1, y * h * 0.5), col); E.push([top(p1, y * h * 0.55), top(q1, y * h * 0.55), top(q, 0), top(p, 0)]); }
   }
-  const mesh = (p, mat, uv) => { const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute(uv || new Float32Array((p.length / 3) * 2), 2)); q.computeVertexNormals(); const m = new THREE.Mesh(q, mat); m.castShadow = true; hand.add(m); };
-  mesh(P, paper, U); mesh(E, energy); g.add(hand);
-  let k = 1;
+  const quads = [], qc = []; for (const [a, b, c, d] of E) { quads.push(...a, ...b, ...c, ...a, ...c, ...d); for (let k = 0; k < 6; k++) qc.push(c2.r, c2.g, c2.b); }
+  const geo = (p, c) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); if (c) g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); return g; };
+  return { steel: geo(P, C), edge: geo(quads), both: geo([...P, ...quads], [...C, ...qc]) };
+}
+export function makeStars(s = 1, glow = 0x4dffb0, o = {}) {
+  const g = new THREE.Group(), hand = new THREE.Group(), { steel, edge } = starParts(STAR_R * s, o);
+  const metal = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.3, side: THREE.DoubleSide }); metal.onBeforeCompile = calm;
+  const energy = std(0x06120c, 0, 0.5, { emissive: new THREE.Color(glow), emissiveIntensity: 0.9, side: THREE.DoubleSide }), each = [];
+  for (let i = 0; i < 3; i++) { const q = new THREE.Group(); for (const [geo, mat] of [[steel, metal], [edge, energy]]) { const m = new THREE.Mesh(geo, mat); m.castShadow = true; q.add(m); } q.position.set((0.098 - 0.004 * i) * s, (1 - i) * 0.0205 * s, 0.022 * s); q.rotation.y = 0.35 + i * 0.42; hand.add(q); each.push(q); }
+  g.add(hand); let k = 1, left = 0;
   Object.assign(g.userData, {
-    muzzle: new THREE.Vector3(0.12 * s, 0.07 * s, 0), size: 0.26 * s, glow, charms: true,
-    fire() { k = 0; }, update(dt) { if (k >= 1) return; k = Math.min(1, k + dt / 0.26); const e = Math.max(0, (k - 0.35) / 0.65), q = 1 - (1 - e) ** 3; hand.scale.setScalar(Math.max(0.001, q)); hand.rotation.z = (1 - q) * 0.9; },
+    muzzle: new THREE.Vector3(0.14 * s, 0, 0), size: 0.26 * s, glow, stars: true,
+    fire(wait = 0) { k = 0; left = wait; }, update(dt) { if (k >= 1) return; if ((left -= dt) > 0) return; k = Math.min(1, k + dt / 0.27); const e = Math.max(0, (k - 0.55) / 0.45); hand.visible = e > 0; hand.position.x = (e - 1) * 0.05 * s; hand.scale.setScalar(Math.max(0.01, 0.5 + e * 0.5)); },
     setGlow(hex) { energy.emissive.set(hex); },
   });
   return g;
@@ -130,11 +138,12 @@ export function makeCharms(s = 1, glow = 0x4dffb0, o = {}) {
 // ---------------- the charms under way: one pool for each scene. fly(from, to, { color, of, h, side, wait }): of: who it
 // follows ({ x, y, z }, read each frame) and how high up them; it swings out to one side and comes in. What it does when it
 // gets there is the thrower's business (katana.js); here it is only seen
-const POOLS = new WeakMap(), SPEED = 46;
-export const flight = (len) => Math.max(0.08, len / SPEED);
+// star: a throwing star instead: straight, flat and spinning, and quicker; one that meets nobody stays where it struck for a moment
+const POOLS = new WeakMap(), SPEED = 46, STAR_V = 62;
+export const flight = (len, star = false) => (star ? Math.max(0.03, len / STAR_V) : Math.max(0.08, len / SPEED));
 // (make: false only asks whether there is one)
 export function charmsOf(scene, make = true) { let p = POOLS.get(scene); if (!p && make) POOLS.set(scene, (p = new Charms(scene))); return p; }
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Vector3(), _c = new THREE.Color(), _y = new THREE.Vector3(0, 1, 0);
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Vector3(), _c = new THREE.Color(), _y = new THREE.Vector3(0, 1, 0), _c2 = new THREE.Vector3(), _w = new THREE.Color(0xffffff);
 class Charms {
   constructor(scene) {
     this.scene = scene; this.users = 0; this.N = lean() ? 32 : 72; this.i = 0; this.last = performance.now(); this.live = 0;
@@ -142,28 +151,36 @@ class Charms {
     const make = (geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, this.N); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.N * 3).fill(1), 3); m.frustumCulled = false; m.name = 'sword-fx'; m.count = 0; m.visible = false; scene.add(m); return m; };
     this.sheet = make(sheet, new THREE.MeshBasicMaterial({ name: 'charm-sheets', map: charmTexture(), side: THREE.DoubleSide, toneMapped: false }));
     this.tail = make(tail, new THREE.MeshBasicMaterial({ name: 'charm-tails', transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+    this.star = make(starParts(STAR_R * 1.25, { edge: 0xffffff }).both, new THREE.MeshBasicMaterial({ name: 'throwing-stars', vertexColors: true, side: THREE.DoubleSide, toneMapped: false })); this.all = [this.sheet, this.tail, this.star];
     this.list = Array.from({ length: this.N }, () => ({ on: false, from: new THREE.Vector3(), to: new THREE.Vector3(), mid: new THREE.Vector3(), p: new THREE.Vector3(), col: new THREE.Color() }));
   }
-  fly(from, to, { color = 0x4dffb0, of = null, h = 1, side = 0, wait = 0 } = {}) {
+  fly(from, to, { color = 0x4dffb0, of = null, h = 1, side = 0, wait = 0, star = false } = {}) {
     const s = this.list[this.i]; this.i = (this.i + 1) % this.N;
-    s.on = true; s.from.copy(from); s.to.copy(to); s.of = of; s.h = h; s.t = -wait; s.T = flight(from.distanceTo(to)); s.roll = Math.random() * 6.3; s.col.set(color);
+    s.on = true; s.from.copy(from); s.to.copy(to); s.of = of; s.h = h; s.t = -wait; s.T = flight(from.distanceTo(to), star); s.star = star; if (star) side = 0; s.roll = Math.random() * 6.3; s.col.set(color);
     _d.subVectors(to, from); const l = _d.length(); _e.crossVectors(_d, _y).normalize(); s.bow = _e.multiplyScalar(side * l * 0.16).clone(); s.bow.y += Math.abs(side) * l * 0.05; s.p.copy(from);
-    this.live = 1; this.sheet.visible = this.tail.visible = true;
+    this.live = 1; for (const m of this.all) m.visible = true;
   }
   tick() {
     const now = performance.now(), dt = Math.min(0.05, (now - this.last) / 1000); if (dt < 0.002) return; this.last = now; if (!this.live) return;
-    let n = 0;
+    let n = 0, st = 0, tl = 0;
     for (const s of this.list) {
       if (!s.on) continue;
       s.t += dt; if (s.t < 0) { this.live = 1; continue; } if (s.of) s.to.set(s.of.x, s.of.y + s.h, s.of.z);
       const k = s.t / s.T;
+      if (s.star) {
+        const stuck = k >= 1, kk = Math.min(1, k); if (stuck && (s.of || s.t > s.T + 1.2)) { s.on = false; continue; }
+        _p.lerpVectors(s.from, s.to, kk); _d.subVectors(s.to, s.from).normalize(); _e.crossVectors(_d, _y).normalize(); _c2.crossVectors(_e, _d);
+        _q.setFromUnitVectors(_y, _c2); _q2.setFromAxisAngle(_y, s.roll - Math.min(s.t, s.T) * 42); this.star.setMatrixAt(st, _m.compose(_p, _q.multiply(_q2), _s.setScalar(1))); this.star.setColorAt(st++, _c.copy(s.col).lerp(_w, 0.55));
+        if (!stuck) { const len = Math.min(1.5, s.t * STAR_V * 0.6); _q.setFromUnitVectors(_y, _d); this.tail.setMatrixAt(tl, _m.compose(_p, _q, _s.set(0.34, len, 0.34))); this.tail.setColorAt(tl++, _c.copy(s.col).multiplyScalar(0.8)); }
+        continue;
+      }
       if (k >= 1) { s.on = false; papersOf(this.scene).burst(s.to, 2, { r: 0.1, speed: 1.6, floor: s.of ? s.of.y : s.to.y - 1.2, life: 1.2 }); continue; }
       const at = (q, out) => out.lerpVectors(s.from, s.to, q).addScaledVector(s.bow, Math.sin(q * Math.PI)); at(k, _p); at(Math.min(1, k + 0.03), _d).sub(_p).normalize();
       _q.setFromUnitVectors(_y, _d); _q2.setFromAxisAngle(_y, s.roll + s.t * 16); this.sheet.setMatrixAt(n, _m.compose(_p, _q2.premultiply(_q), _s.setScalar(1.15)));
-      const len = Math.min(1.7, s.t * SPEED * 0.7); this.tail.setMatrixAt(n, _m.compose(_p, _q, _s.set(Math.min(1, s.t * 9), len, Math.min(1, s.t * 9)))); this.sheet.setColorAt(n, _c.set(1, 1, 1)); this.tail.setColorAt(n, _c.copy(s.col).multiplyScalar(1.5)); n++;
+      const len = Math.min(1.7, s.t * SPEED * 0.7); this.tail.setMatrixAt(tl, _m.compose(_p, _q, _s.set(Math.min(1, s.t * 9), len, Math.min(1, s.t * 9)))); this.sheet.setColorAt(n, _c.set(1, 1, 1)); this.tail.setColorAt(tl++, _c.copy(s.col).multiplyScalar(1.5)); n++;
     }
-    for (const m of [this.sheet, this.tail]) { m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; }
+    for (const [m, c] of [[this.sheet, n], [this.tail, tl], [this.star, st]]) { m.count = c; m.visible = c > 0; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; }
     this.live = this.list.some((s) => s.on) ? 1 : 0;
   }
-  release() { if (--this.users > 0) return; for (const m of [this.sheet, this.tail]) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); m.dispose(); } POOLS.delete(this.scene); }
+  release() { if (--this.users > 0) return; for (const m of this.all) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); m.dispose(); } POOLS.delete(this.scene); }
 }

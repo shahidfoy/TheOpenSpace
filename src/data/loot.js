@@ -88,7 +88,7 @@ export const UNLOCKS = [
   { id: 'f-maple', slot: 'close-medium', name: 'Falling Maple', tier: 'epic', look: { kind: 'maple' }, arm: { dmg: 1.18, speed: 1.02, reach: 0.05 }, price: null, text: 'It is autumn wherever this one opens.' },
   { id: 'f-tails', slot: 'close-medium', name: 'Nine Tails', tier: 'legendary', look: { kind: 'tails' }, arm: { dmg: 1.3, speed: 1.02, reach: 0.35 }, price: null, from: 'orochi', text: 'Everyone counts the heads. Nobody counts these.' },
   { id: 'f-wings', slot: 'close-medium', name: 'Folded Wings', tier: 'mythic', look: { kind: 'wings' }, arm: { dmg: 1.38, speed: 1.08, reach: 0.3 }, price: null, from: 'seraph', text: 'They were not made for flying either.' },
-  { id: 'c-ink', slot: 'far-medium', name: 'Wet Ink', tier: 'epic', look: { kind: 'ink' }, arm: { dmg: 1.12, fireT: 0.32, mag: 10, reloadT: 0.8 }, price: null, text: 'Written a moment ago, by nobody you can see.' },
+  { id: 'c-ink', slot: 'far-medium', name: 'Wet Ink', tier: 'epic', look: { kind: 'ink' }, arm: { dmg: 1.12, fireT: 0.32, mag: 10, reloadT: 0.8 }, price: null, text: 'Three strokes of a brush, and not one of them is dry.' },
   { id: 'c-ticket', slot: 'far-medium', name: 'Return Tickets', tier: 'legendary', look: { kind: 'ticket' }, arm: { dmg: 1.42, fireT: 0.4, mag: 9, reloadT: 0.9 }, price: null, from: 'conductor', text: 'Already punched. They go back where they came from.' },
 
   // ---- what goes on your vehicles. Found, never made; on all of them at once
@@ -105,7 +105,7 @@ export const UNLOCKS = [
 ];
 export const UNLOCK = Object.fromEntries(UNLOCKS.map((u) => [u.id, u]));
 export const SLOTS = {
-  'close-duelist': 'Duelist blades', 'far-duelist': 'Duelist sidearms', 'close-sniper': 'Sniper scythes', 'far-sniper': 'Sniper rifles', 'close-medium': 'Medium fans', 'far-medium': 'Medium charms',
+  'close-duelist': 'Duelist blades', 'far-duelist': 'Duelist sidearms', 'close-sniper': 'Sniper scythes', 'far-sniper': 'Sniper rifles', 'close-medium': 'Medium fans', 'far-medium': 'Medium stars',
   weapon: 'Weapon skins', aura: 'Auras', wrap: 'Vehicle wraps', engine: 'Vehicle engines', plating: 'Vehicle plating', ram: 'Vehicle rams', mount: 'Roof guns', holo: 'Eden',
 };
 // the numbers of one, in words: what a player reads on its card

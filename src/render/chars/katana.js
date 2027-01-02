@@ -13,7 +13,8 @@ import { Bullets } from './bullets.js';
 import { CLASSES } from './classes.js';
 import { makeRifle, makeScythe, rail } from './sniperKit.js';
 import { SniperArts } from './sniperArts.js';
-import { charmsOf, flight, flyer, makeCharms, makeFan, makeGust } from './mediumKit.js';
+import { charmsOf, flight, flyer, makeFan, FLICK, makeGust, makeStars } from './mediumKit.js';
+import { fanDances } from './fanMoves.js';
 import { MediumArts } from './mediumArts.js';
 import { TemporalKit } from './temporal.js';
 import { burstWall } from './wallRun.js';
@@ -24,7 +25,7 @@ import { armed, armsKey, makeClose, makeFar, wornBy } from './arsenal.js';
 // Sword and pistol combat for the VRM characters, on the anime katana pack (see katanaPack.js) and the Daywalker
 // kit (bladeKit.js: Blade's kit from Marvel Rivals).
 // What is in the hands, and its numbers, is the class's (classes.js): sword and pistol, scythe and rifle (sniperKit.js), or
-// fan and charms (mediumKit.js). The Duelist has both of theirs in hand at once, and its strikes shoot (gunblade.js).
+// fan and throwing stars (mediumKit.js). The Duelist has both of theirs in hand at once, and its strikes shoot (gunblade.js).
 // Footwork: the strikes carry the pack's root motion, so the body travels with the steps and the feet stay planted;
 // toward a target the root motion is warped (stretched or shortened) so the cut lands at sword's reach. A foot pass
 // keeps the lowest foot on the ground. Moves:
@@ -237,7 +238,8 @@ const SHOT_DMG = 15, FAN_DMG = 6, FAN = { range: 14, spread: 0.2, pellets: 8 }; 
 const RUSH = { crouch: 0.6, holdA: 0.85, holdB: 2.2, dash0: 2.45, dash1: 4.15, end: 4.9 };
 const STEEL = 0x9fd8ff;
 const TOSS = 15, GUST = { t: 0.8, len: 7.5, dmg: 12 };  // what the thrown fan does, each way; the gust: how long, how far, what it does
-const CHARM = { dmg: 9, range: 46, n: 3, fan: 7, cone: 0.5, aimed: 0.2, most: 6, burst: 46 }; // what one does, how far; a throw of three, or the dash's seven; the cone they look for a foe in; so many on one foe go off together, and what that does
+const STAR = { dmg: 11, range: 46, n: 3, fan: 7, apart: 0.14, wide: 0.6, cone: 0.5, aimed: 0.12, most: 6, burst: 46 }; // what one does, how far; a throw of three, or the dash's seven; the angle from one to the next, and how far the seven reach; the cone they look for a foe in; so many in one foe go off together, and what that does
+const FT = [0, 0.05, 0.12, 0.23, 0.33, 0.42]; // (a throw: gone by the second, wide by the third)
 const RIFLE = { reach: 130, near: 60, hip: 34, scoped: 48, steady: 36, head: 1.75, still: 0.7, back: 6.5 }; // metres; damage from the hip, through the scope, and what holding still adds; s to be still; the leap back
 
 export class HumanSword {
@@ -249,7 +251,7 @@ export class HumanSword {
     this.ch = ch; this.fx = fx; this.cls = cls;
     this.kit = new BladeKit(cls);
     const B = cls.blade, sniper = cls.gun.scope, fan = !!cls.fan, person = ch.baseHeight / 1.65; // (the sniper's two and the fan are as big as who holds them)
-    this.rage = cls.rage ?? RAGE_COLOR; this.charms = []; // (charms: thrown, and not there yet)
+    this.rage = cls.rage ?? RAGE_COLOR; this.stars = []; // (thrown, and not there yet)
     const k = ch.katana, meta = k.meta, rm = k.rm;
     const last = (c) => meta.clips[c].swings.length - 1;
     this.moves = {
@@ -261,7 +263,16 @@ export class HumanSword {
       whirl: span(meta, rm, 'k_circle', 1, 1, { lead: 0.06, tail: 0.1, speed: 1.35 * B.speed, extra: { dmg: 11, cone: Math.PI, rangeM: 2.5, whirl: true, hitstop: 0.02 } }),
       plunge: span(meta, rm, 'k_combo_down', 1, 1, { lead: 0.3, tail: 0.35, speed: 1.15 * B.speed, extra: { dmg: 30, plunge: true, heavy: true, hitstop: 0.1 } }),
     };
-    if (cls.twin) { const G = gunblade(meta, rm, B, span, chainOf), M = this.moves; M.ground = G.ground; M.pause = G.pause; M.run.shots = G.run; M.launch.shots = G.launch; M.air.forEach((m, i) => { m.shots = G.air[Math.min(i, 2)]; }); M.whirl.shots = []; }
+    if (cls.twin) { const G = gunblade(meta, rm, B, span, chainOf), M = this.moves; M.ground = G.ground; M.pause = G.pause; M.run.shots = G.run; M.launch.shots = G.launch; M.air.forEach((m, i) => { m.shots = G.air[Math.min(i, 2)]; m.dmg += 3; }); M.run.dmg += 3; M.whirl.shots = []; M.whirl.dmg += 3; }
+    // (the fan's own: fanMoves.js)
+    const dance = fan ? fanDances(ch, new THREE.Vector3(0.14, 0.45, 0).multiplyScalar(person)) : null; this.rush = dance ? 'k_fan_rush' : 'k_rush';
+    if (dance) {
+      const M = this.moves, one = (clip, i0, i1, o, extra) => span(dance.meta, dance.rm, clip, i0, i1, { ...o, extra }), v = B.speed;
+      M.ground = chainOf(dance.meta, dance.rm, 'k_fan', { speed: 1.0 * v, gap: 0.2, lead: 0.22, tail: 0.6, base: { dmg: 14 }, last: { dmg: 26, finisher: true, hitstop: 0.1 } });
+      M.air = chainOf(dance.meta, dance.rm, 'k_fan_air', { speed: 1.1 * v, gap: 0.1, lead: 0.18, tail: 0.3, base: { dmg: 12, air: true }, last: { dmg: 20, heavy: true, hitstop: 0.1 } });
+      M.run = one('k_fan_leap', 0, 0, { lead: 0.14, tail: 0.3, speed: v }, { dmg: 18, run: true, cone: Math.PI }); M.launch = one('k_fan_rise', 0, 0, { lead: 0.24, tail: 0.2, speed: v }, { dmg: 18, launch: true, hitstop: 0.08 });
+      M.whirl = one('k_fan_turn', 0, 0, { lead: 0.08, tail: 0.08, speed: 1.3 * v }, { dmg: 11, cone: Math.PI, rangeM: 2.5, whirl: true, hitstop: 0.02 }); M.plunge = one('k_fan_drop', 0, 0, { lead: 0.3, tail: 0.4, speed: 1.1 * v }, { dmg: 30, plunge: true, heavy: true, hitstop: 0.1 });
+    }
     // a longer weapon reaches further, and its arcs are as wide
     for (const mv of Object.values(this.moves).flat()) { mv.rangeM += B.reach; mv.dmg *= B.dmg; mv.arcs = mv.arcs.map((a) => ({ ...a, r: a.r + B.reach })); }
     // the fan: the third cut mends, the last of the chain sends it out flat and back, the last one in the air upright, and what
@@ -310,12 +321,12 @@ export class HumanSword {
     this.off = cls.twin && this.hands?.left?.ok ? new OffHand(this) : null; // (the hand with the pistol)
     // the pistol: in the right hand when it is the weapon, holstered on the right thigh otherwise
     // (the rifle: slung across the back)
-    this.gun = rareGun || (sniper ? makeRifle(size, cls.glow) : fan ? makeCharms(Math.max(0.9, this.hands?.right?.size || 1), cls.glow) : makePistol(PISTOL_LEN * Math.max(0.9, this.hands?.right?.size || 1)));
+    this.gun = rareGun || (sniper ? makeRifle(size, cls.glow) : fan ? makeStars(Math.max(0.9, this.hands?.right?.size || 1), cls.glow) : makePistol(PISTOL_LEN * Math.max(0.9, this.hands?.right?.size || 1)));
     this.twist = 0;
     this.aimK = 0; this.recoil = 0; this.aimDir = new THREE.Vector3(0, 0, 1);
     this.bullets = new Bullets(scene, fx);
     this.world = null;                       // the level's ray (set by the view): bolts stop at walls and floors
-    this.held = null;
+    this.held = null; this.slingK = this.slingT = this.slowT = 0; this.lift = 0; this.sway = 0; // (the rifle on the back: slingStep)
     this.beam = new Beam(scene, sniper || fan ? cls.glow : 0xbfe6ff);
     this.beamT = 0;
     // the Thousand-Fold Slash's path on the floor
@@ -373,6 +384,9 @@ export class HumanSword {
     this.sling = {
       bone, p: out.clone().multiplyScalar(Math.abs(R?.back ?? 0.1) + 0.055 * u).addScaledVector(along, -0.3 * u).addScaledVector(UP, -0.02 * u),
       q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, up, out)),
+      // (on its way there: held up beside the right shoulder, the barrel to the sky)
+      midP: fwd.clone().multiplyScalar(0.1 * u).addScaledVector(left, -0.27 * u).addScaledVector(UP, 0.02 * u),
+      midQ: (() => { const x = UP.clone().multiplyScalar(0.9).addScaledVector(fwd, 0.44).normalize(), y = UP.clone().multiplyScalar(0.44).addScaledVector(fwd, -0.9).addScaledVector(left, -0.3).normalize(), z = new THREE.Vector3().crossVectors(x, y).normalize(); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y.crossVectors(z, x), z)); })(),
     };
     // holster: on the right thigh, barrels down, the grip to the rear
     const down = new THREE.Vector3(0, -1, 0);
@@ -398,7 +412,7 @@ export class HumanSword {
     else { this.scab.add(k); k.position.set(0, this.cls.fan ? -0.12 : 0, 0); k.quaternion.identity(); k.scale.set(1, 1, 1); }
     // (on the street the stowed pistol is out of sight: it sat half inside the thigh, where a hand goes now)
     const slung = this.cls.gun.scope;
-    gun.visible = what.startsWith('gun') || slung || (!this.stance && !this.cls.fan); // (charms not in the hand are up a sleeve)
+    gun.visible = what.startsWith('gun') || slung || (!this.stance && !this.cls.fan); // (stars not in the hand are up a sleeve)
     // (in the scabbard only its guard and grip show: the bare blade stuck out behind the legs)
     for (const m of k.userData.steel) m.visible = this.drawn;
     if (this.off) this.off.put = false;
@@ -431,14 +445,19 @@ export class HumanSword {
     }
     if (this.off && this.held && this.held !== 'gunfps') { this.hands.right.curl(1); this.off.pose(dt); }
     else if (this.held === 'sword') this.seatKatana();
-    else if (this.held === 'gun') { if (this.cls.gun.scope) this.holdRifle(); else if (this.cls.fan) this.holdCharms(); else this.aimGun(); }
+    else if (this.slingK >= 0.5 && this.slingK < 1) this.slinging();
+    else if (this.held === 'gun') { if (this.cls.gun.scope) this.holdRifle(dt); else if (this.cls.fan) this.holdStars(dt); else this.aimGun(); }
     if (this.ground) {
       const y = this.footHeight();
       let off = this.footRest - y;
       // standing / striking: plant the lowest foot exactly; running: only keep feet out of the floor
-      off = this.ground === 'full' ? clamp(off, -0.35, 0.3) : clamp(off, 0, 0.3);
-      if (Math.abs(off) > 1e-4) this.hipNode.position.y += off;
-    }
+      // (and that by a height kept from step to step: lifted at each footfall, the whole body gave a jolt)
+      if (this.ground === 'full') { off = clamp(off, -0.35, 0.3); this.lift = Math.max(0, off); }
+      else { off = clamp(off, 0, 0.3); this.lift += (off - this.lift) * (1 - Math.exp(-dt * (off > this.lift ? 14 : 0.8))); off = this.lift; }
+      if (Math.abs(off) > 1e-4) hp.y += off;
+      // (the recorded run has corners at the bottom of each step: rounded off)
+      if (this.ground === 'floor' && this.hipY != null) { this.hipY += (hp.y - this.hipY) * (1 - Math.exp(-dt * 26)); hp.y = this.hipY; } else this.hipY = hp.y;
+    } else this.hipY = null;
     W.end.copy(hp);
     this.swingCord(dt);
   }
@@ -588,19 +607,24 @@ export class HumanSword {
     L.sign(w);
   }
 
-  // The charms: one hand out along the throw, the cards between its fingers, the other raised before the chest. Drawn back to
-  // the shoulder, out with a flick, and back as the next ones come up
-  holdCharms() {
-    const R = this.hands?.right; if (!R?.ok) return;
-    R.curl(0.72); if (this.hands.left?.ok) this.hands.left.curl(0.3);
+  // The stars, thrown with the back of the hand: it waits across the chest at the other shoulder, thumb up, the stars flat between the
+  // fingers; the elbow opens, the wrist snaps round after it, level, and they are gone as it points ahead; it ends wide out at
+  // the side with the fingers open, and comes back low. The chest turns with it, the eyes do not. flick: seconds since it began
+  holdStars(dt) {
+    const R = this.hands?.right; if (!R?.ok) return; if (this.flick != null && (this.flick += dt) > 0.42) this.flick = null;
+    const t = this.flick, at = (K) => { if (t == null) return K[0]; for (let i = 1; i < 6; i++) if (t < FT[i]) { const x = (t - FT[i - 1]) / (FT[i] - FT[i - 1]), e = i < 3 ? x : x * x * (3 - 2 * x); return K[i - 1] + (K[i] - K[i - 1]) * e; } return K[5]; };
+    const open = at([0, 0.3, 1, 1, 0.5, 0]); R.curl(0.42 - 0.36 * open); if (this.hands.left?.ok) this.hands.left.curl(0.3);
     if (this.aimK < 0.01) return;
+    const w = this.aimK, twist = at([0.5, 0.12, -0.5, -0.6, -0.05, 0.5]) * w, bow = at([0.06, 0.16, 0.2, 0.16, 0.06, 0.06]) * w; if (this.spineNodes.length) { _q.setFromAxisAngle(UP, twist / this.spineNodes.length).multiply(_q2.setFromAxisAngle(this.sheath.left, bow / this.spineNodes.length)); for (const b of this.spineNodes) b.quaternion.premultiply(_q); this.headNode.quaternion.premultiply(_q.setFromAxisAngle(UP, -twist * 0.9)).premultiply(_q2.setFromAxisAngle(this.sheath.left, -bow * 0.7)); }
     const [up, lo, hd] = this.armR; for (const b of this.armR) b.updateWorldMatrix(true, false);
     const sh = _a.setFromMatrixPosition(up.matrixWorld), len = sh.distanceTo(_b.setFromMatrixPosition(lo.matrixWorld)) + _b.distanceTo(_c.setFromMatrixPosition(hd.matrixWorld));
-    const out = this.recoil ** 0.6, X = _U.copy(this.aimDir).addScaledVector(UP, 0.75 * (1 - out) - 0.1).normalize(), Z = _V.crossVectors(X, UP).normalize(), Y = _s.crossVectors(Z, X);
-    _q.setFromRotationMatrix(_m.makeBasis(X, Y, Z)).multiply(_q2.copy(R.q).invert());
-    const grip = _g1.copy(sh).addScaledVector(this.aimDir, len * (0.5 + 0.42 * out)).addScaledVector(Z, len * (0.06 - 0.16 * out)).addScaledVector(UP, len * (0.1 - 0.04 * out));
-    setArm(up, lo, hd, _c.copy(grip).sub(_b.copy(R.centre).applyQuaternion(_q)), _q, _g2.set(0, -1, 0).addScaledVector(Z, 0.5), this.faceZ, this.aimK, this.keepR);
-    this.sign(this.aimK * 0.9);
+    const F = _g2.copy(this.aimDir), S = _V.crossVectors(F, UP).normalize(), U = _s.crossVectors(S, F);
+    // (round the shoulder, seen from above: 0 ahead, minus across the chest, plus out to the side)
+    const a = at([-0.98, -0.12, 0.95, 1.2, 0.3, -0.98]), r = at([0.6, 1.06, 1.1, 1.08, 0.62, 0.6]), h = at([0.0, -0.02, 0.06, 0.1, -0.2, 0.0]), f = at([-1.8, -0.3, 1.35, 1.65, 0.3, -1.8]);
+    const X = _U.copy(F).multiplyScalar(Math.cos(f)).addScaledVector(S, Math.sin(f)), Z = new THREE.Vector3().crossVectors(X, U).normalize();
+    _q.setFromRotationMatrix(_m.makeBasis(X, U, Z)).multiply(_q2.copy(R.q).invert());
+    const grip = _g1.copy(sh).addScaledVector(F, len * r * Math.cos(a)).addScaledVector(S, len * r * Math.sin(a)).addScaledVector(U, len * h);
+    setArm(up, lo, hd, _c.copy(grip).sub(_b.copy(R.centre).applyQuaternion(_q)), _q, _g2.set(0, -0.7, 0).addScaledVector(S, 0.75), this.faceZ, w, this.keepR);
   }
 
   // The pistol in a two-handed hold: both arms out in front, the sights at eye level on the aim line, the left hand
@@ -640,15 +664,39 @@ export class HumanSword {
     twoBoneIK(lu, ll, lh, lw, this.aimK, { handQ: _lq, pole: _b.set(0, -1, 0) });
   }
 
+  // the second half of slinging the rifle (or the first of taking it back): over the shoulder onto the back, the hand letting go of it
+  slinging() {
+    const s = this.sling, x = (this.slingK - 0.5) * 2, e = x * x * (3 - 2 * x), R = this.hands?.right, w = clamp(1 - x * 1.5, 0, 1), gun = this.gun;
+    gun.position.copy(s.midP).lerp(s.p, e).addScaledVector(UP, Math.sin(Math.PI * e) * 0.14 * this.gun.userData.size); gun.quaternion.copy(s.midQ).slerp(s.q, e);
+    if (!R?.ok || !this.armR[0] || w <= 0) return;
+    R.curl(0.95 * w); s.bone.updateWorldMatrix(true, false); s.bone.matrixWorld.decompose(_p, _q2, _s);
+    const at = _g3.copy(gun.position).applyMatrix4(s.bone.matrixWorld), hq = _q.copy(_q2).multiply(s.midQ).multiply(_lq.copy(R.q).invert());
+    twoBoneIK(...this.armR, _c.copy(at).sub(_b.copy(R.centre).applyQuaternion(hq)), w * w * (3 - 2 * w), { handQ: hq, pole: _b.set(0, -1, 0) });
+  }
+  // On the run for a few seconds it goes onto the back; it comes off again when you stop, aim, shoot or reload
+  slingStep(dt, P) {
+    const K = this.kit, quiet = K.gun && K.scope && !this.act && !(K.aimT > 0) && !this.ads && !(K.reload > 0) && !this.arts?.marks;
+    if (!quiet) { this.slingT = 0; this.slowT = 1; } else if (Math.hypot(P.vel.x, P.vel.z) > 3) { this.slingT += dt; this.slowT = 0; } else if ((this.slowT += dt) > 0.3) this.slingT = 0;
+    const on = this.slingT > 2.5; this.slingK = clamp(this.slingK + dt * (on ? 1.7 : quiet ? -2.6 : -8), 0, 1); if (!K.gun) this.slingK = 0;
+  }
+
   // The rifle, both hands on it: low across the body while you go about, up to the shoulder and the eye for a shot. The
   // gun is placed first and the arms follow it; the chest turns side on, so the left hand reaches along the forend.
-  holdRifle() {
+  steadyChest(dt, w) {
+    const b = this.sling.bone, N = this.spineNodes, run = !this.act && this.ground === 'floor' ? 1 : 0; this.swayK = (this.swayK || 0) + (run - (this.swayK || 0)) * Math.min(1, dt * 6); if (!N.length) return;
+    b.updateWorldMatrix(true, false); _g1.copy(this.sheath.fwd).applyQuaternion(b.getWorldQuaternion(_q2)); const r = this.ch.root.rotation.y, a = angDiff(r, Math.atan2(_g1.x, _g1.z));
+    this.sway += (a - this.sway) * Math.min(1, dt * 2.5); const d = (this.sway - a) * 0.7 * this.swayK * w; _q.setFromAxisAngle(UP, d / N.length); for (const n of N) n.quaternion.premultiply(_q);
+    this.headNode.quaternion.premultiply(_q.setFromAxisAngle(UP, -d)); // (the eyes stay where they were)
+  }
+  holdRifle(dt = 0) {
     const R = this.hands?.right, L = this.hands?.left, g = this.gun.userData, k = this.aimK * this.aimK * (3 - 2 * this.aimK), u = g.size;
     if (!R?.ok || !this.armR[0]) return;
     R.curl(0.95); if (L?.ok) L.curl(0.8);
     const turn = -0.62 * k;
     if (this.spineNodes.length) { _q.setFromAxisAngle(UP, turn / this.spineNodes.length); for (const n of this.spineNodes) n.quaternion.premultiply(_q); }
     if (k > 0.01) this.headNode.quaternion.premultiply(_q.setFromAxisAngle(UP, -turn * 0.9)).multiply(_q2.setFromAxisAngle(this.sheath.fwd, 0.16 * k));
+    // on the run the weight of it keeps the chest from swinging with each stride
+    this.steadyChest(dt, 1 - k);
     easeWaist(this);
     const bone = this.sling.bone; bone.updateWorldMatrix(true, false);
     // carried: from the chest, the way the body faces
@@ -668,12 +716,17 @@ export class HumanSword {
       eye.addScaledVector(Y, -g.scopeY).addScaledVector(X, sh + g.butt + (0.05 - this.recoil * 0.07) * u);
       at.lerp(eye, k); gunQ.slerp(_q2.setFromRotationMatrix(_m.makeBasis(X, Y, Z)), k);
     }
+    // (its weight again: it does not take every jolt of the chest)
+    const rt = this.ch.root, rq = rt.getWorldQuaternion(_q), ri = _a.copy(at).sub(rt.getWorldPosition(_b)).applyQuaternion(_q2.copy(rq).invert()); this.gunAt ||= ri.clone();
+    if (this.ground === 'floor' && k < 0.01) { this.gunAt.lerp(ri, 1 - Math.exp(-dt * 18)); at.copy(this.gunAt).applyQuaternion(rq).add(_b); } else this.gunAt.copy(ri);
+    // on its way to the back: up beside the shoulder first
+    const sl = clamp(this.slingK * 2, 0, 1), se = sl * sl * (3 - 2 * sl); if (se > 0) { at.lerp(_a.copy(this.sling.midP).applyMatrix4(bone.matrixWorld), se); bone.getWorldQuaternion(_q2); gunQ.slerp(_q2.multiply(this.sling.midQ), se); }
     const grip = _g3.copy(at); X.set(1, 0, 0).applyQuaternion(gunQ); const Y = _g1.set(0, 1, 0).applyQuaternion(gunQ);
     const w = this.act?.kind === 'hit' ? 0.4 : 1;
     const hq = _q.copy(gunQ).multiply(_q2.copy(R.q).invert());
     // (the gun goes where this hand does: so it is turned exactly as the gun asks, and the other hand comes to it)
     twoBoneIK(...this.armR, _c.copy(grip).sub(_b.copy(R.centre).applyQuaternion(hq)), w, { handQ: hq, pole: _b.set(0, -1, 0) });
-    if (!L?.ok || !this.armL[0]) return;
+    const lw = w * clamp(1 - sl * 2.2, 0, 1); if (!L?.ok || !this.armL[0] || lw <= 0) return; if (lw < 1) L.curl(0.8 * lw);
     // the left hand under the forend, palm up (the elbow down and drawn back: so it can be turned up), as far along it as the arm goes
     const lp = _g2.copy(L.palm).addScaledVector(L.axis, -L.palm.dot(L.axis)).normalize();
     _q2.setFromRotationMatrix(_m.makeBasis(L.axis, lp, _g4.crossVectors(L.axis, lp))).invert();
@@ -683,9 +736,9 @@ export class HumanSword {
     const wrist = _c.copy(grip).addScaledVector(Y, g.rail[2] - 0.012 * u).sub(_b.copy(L.centre).applyQuaternion(lh));
     const v = _g4.copy(wrist).sub(from), vx = v.dot(X), disc = vx * vx - v.lengthSq() + reach * reach;
     wrist.addScaledVector(X, clamp(disc > 0 ? -vx + Math.sqrt(disc) : -vx, g.rail[0], g.rail[1]));
-    const hold = _U.copy(L.centre).applyQuaternion(lh).add(wrist), pole = _V.copy(this.sheath.fwd).multiplyScalar(-0.95).addScaledVector(this.sheath.left, 0.3).applyQuaternion(bone.getWorldQuaternion(_lq)).addScaledVector(UP, -1); setArm(lu, ll, ld, wrist, lh, pole, this.faceZ, w, this.keepL);
+    const hold = _U.copy(L.centre).applyQuaternion(lh).add(wrist), pole = _V.copy(this.sheath.fwd).multiplyScalar(-0.95).addScaledVector(this.sheath.left, 0.3).applyQuaternion(bone.getWorldQuaternion(_lq)).addScaledVector(UP, -1); setArm(lu, ll, ld, wrist, lh, pole, this.faceZ, lw, this.keepL);
     // (a wrist that could not turn that far: the hand is brought to the gun as it is)
-    if (w === 1) setArm(lu, ll, ld, hold.sub(_b.copy(L.centre).applyQuaternion(ld.getWorldQuaternion(_lq))), lh, pole, this.faceZ, 1, this.keepL);
+    if (lw === 1) setArm(lu, ll, ld, hold.sub(_b.copy(L.centre).applyQuaternion(ld.getWorldQuaternion(_lq))), lh, pole, this.faceZ, 1, this.keepL);
   }
 
   // targets: [{ pos, radius, alive, hit(dmg, dir, mv) }]. Returns the body's time step (hitstop slows it).
@@ -712,6 +765,7 @@ export class HumanSword {
     if (this.katana.userData.fold) { const f = clamp(this.foldK + (this.drawn ? -dt : dt) * 7, 0, 1); if (f !== this.foldK) this.katana.userData.fold(this.foldK = f); }
     // through the scope, standing still: the next shot is worth more
     if (K.scope) K.steady = (K.scoped = K.gun && !!this.aim?.fps) && Math.hypot(P.vel.x, P.vel.z) < 0.8 && K.canFire() ? Math.min(1, K.steady + dt / RIFLE.still) : Math.max(0, K.steady - dt * 4);
+    else if (K.sights) K.scoped = K.gun && !!this.aim?.fps;
     this.trail.on = true;
     P.awake = K.stance;                                                  // (faster, and any tall wall can be run on: chars/wallRun.js)
     this.stick = I.move ? Math.hypot(I.move.x, I.move.y) : 0;
@@ -738,6 +792,9 @@ export class HumanSword {
     } else if (I.attack || (I.attackHold && !this.buf && free)) this.bufIn('attack');
     if (I.launch) this.bufIn(P.grounded ? 'launch' : 'plunge');
     if (I.dodge) this.bufIn('dash');
+    // (the Duelist, with the sword out in a fight: a jump away from somebody is a spring backward)
+    const jump = !!I.jump && !this.jumpWas; this.jumpWas = !!I.jump;
+    if (jump && this.off && !K.gun && !I.dodge && free && !parkourBusy && P.grounded && this.drawnT > 0) { const foe = this.off.backFrom(P, I, this.dirFrom(P, I), targets); if (foe) { this.buf = null; this.startDash(P, I, { back: foe, hop: true }); } }
     if (I.spin && !marking) this.bufIn('ult');
     // laying the ultimate's path: attack (or the ultimate again) confirms, dash or block calls it off
     if (this.act?.kind === 'aim') {
@@ -755,7 +812,7 @@ export class HumanSword {
     if (this.buf === 'dash' && P.state === 'wallrun' && P.wr && K.canDash()) this.wallDash(P);
     if (this.buf && !parkourBusy && (!this.act || this.cancellable(this.act))) {
       const b = this.buf;
-      if (b === 'dash') { if (K.canDash() && (P.grounded || this.airDashes > 0)) { this.startDash(P, I); this.buf = null; } }
+      if (b === 'dash') { if (K.canDash() && (P.grounded || this.airDashes > 0)) { this.startDash(P, I, { back: this.off && !I.jump ? this.off.backFrom(P, I, this.dirFrom(P, I), targets) : null }); this.buf = null; } }
       else if (b === 'ult' && this.arts) { if (K.canUlt()) this.arts.begin(P); this.buf = null; }
       else if (b === 'ult') { if (K.canUlt() && P.grounded) this.startAim(P); this.buf = null; }
       else { if (K.gun) this.swap(P, 'sword'); this.startMove(b, P, targets); this.buf = null; }
@@ -771,8 +828,9 @@ export class HumanSword {
     // first person (aim held): the gun rides the camera as a view model
     // (not the rifle: there is the scope's own picture)
     const fps = K.gun && !K.scope && this.aim?.fps && this.cam;
-    this.hold(K.gun ? (fps ? 'gunfps' : 'gun') : sword ? 'sword' : '');
-    if (fps) { mountFps(this.gun, this.cam, this.ch.root.parent, this.recoil, this.vm, this.off ? -1 : 1); if (this.off) bladeFps(this.katana, this.cam, this.vm); }
+    this.slingStep(dt, P);
+    this.hold(K.gun ? (fps ? 'gunfps' : this.slingK >= 0.5 ? '' : 'gun') : sword ? 'sword' : '');
+    if (fps) { mountFps(this.gun, this.cam, this.ch.root.parent, this.recoil, this.vm, this.off ? -1 : 1, K.sights); if (this.off) bladeFps(this.katana, this.cam, this.vm); }
     // is the crosshair on something?
     this.aimOn = K.gun && !!this.aim && K.scope ? rail(this.aim.o, this.aim.d, targets, { range: RIFLE.reach, world: this.world }).hits.length > 0 : !!(K.gun && this.aim) && shotgun(this.aim.o, this.aim.d, targets, { range: GUN_REACH, spread: 0, pellets: 1, world: this.world }).hits.size > 0;
     // (waiting for a blow, the blade is up: chars/temporal.js raise)
@@ -794,7 +852,7 @@ export class HumanSword {
     this.ground = !P.grounded || st === 'mantle' || st === 'climb' || st === 'wallrun' || this.act?.kind === 'dash' ? null
       : this.act || Math.hypot(P.vel.x, P.vel.z) < 0.6 ? 'full' : 'floor';
     this.updateLook(dt, P);
-    this.updateTrail(this.act?.kind === 'move' ? this.act.mv.phase === 'swing' : this.act?.kind === 'dash' && !this.act.gun);
+    this.updateTrail(this.act?.kind === 'move' ? this.act.mv.phase === 'swing' : this.act?.kind === 'dash' && !this.act.gun && !this.act.back);
     return dt;
   }
 
@@ -865,9 +923,10 @@ export class HumanSword {
   // one blast: toward the nearest target in front of the camera, else straight along the camera
   fireGun(P, targets, { free = false, wide = false } = {}) {
     if (this.cls.gun.scope) return this.fireRifle(P, targets, free);
-    if (this.cls.fan) return this.throwCharms(P, targets, free, wide);
+    if (this.cls.fan) return this.throwStars(P, targets, free, wide);
     const K = this.kit, yaw = free ? P.yaw : this.camForward(), A = free ? null : this.aim;
-    const t = A ? null : this.nearestTarget(P, targets, GUN_RANGE, yaw);
+    // (on the street a shot from the hip finds the nearest in front by itself, unless the crosshair is already on somebody)
+    const t = A && (!this.assist || A.fps || this.aimOn) ? null : this.nearestTarget(P, targets, GUN_RANGE, yaw);
     const o = _a.copy(P.pos); o.y += this.ch.height * 0.78;
     const d = this.aimDir.set(Math.sin(yaw), 0, Math.cos(yaw));
     if (A) {
@@ -905,50 +964,51 @@ export class HumanSword {
     if (free) K.aimT = 0.5;
   }
 
-  // the charms: three at a time, each to a foe of its own if there are so many ahead, the nearest to the crosshair first. They
-  // find their way; what they do they do when they get there. Each slows who it is stuck to, and six on one go off together
-  throwCharms(P, targets, free, wide) {
-    const K = this.kit, yaw = free ? P.yaw : this.camForward(), A = free ? null : this.aim, n = wide ? CHARM.fan : CHARM.n, o = _a.copy(P.pos).setY(P.pos.y + this.ch.height * 0.78).clone();
-    const d = this.aimDir.set(Math.sin(yaw), 0, Math.cos(yaw)), cone = wide ? 1 : A ? CHARM.aimed : CHARM.cone;
-    if (A) { d.copy(shotgun(A.o, A.d, targets, { range: CHARM.range, spread: 0, pellets: 1, world: this.world }).ends[0]).sub(o).normalize(); this.onFire?.(); }
+  // the stars: one flick of the wrist sends three, flat, a few degrees apart like the ribs of a fan; close by all three find the same
+  // foe. Down the sights they go one after another instead, each where the crosshair is. Each slows who it sticks in, and six in one go
+  // off together. wide: the dash's seven, in a wide fan
+  throwStars(P, targets, free, wide) {
+    const K = this.kit, yaw = free ? P.yaw : this.camForward(), A = free ? null : this.aim, line = !!A?.fps && !wide, n = wide ? STAR.fan : STAR.n, o = _a.copy(P.pos).setY(P.pos.y + this.ch.height * 0.78).clone();
+    const d = this.aimDir.set(Math.sin(yaw), 0, Math.cos(yaw)), cone = wide ? 1 : A ? STAR.aimed : STAR.cone;
+    if (A) { d.copy(shotgun(A.o, A.d, targets, { range: STAR.range, spread: 0, pellets: 1, world: this.world }).ends[0]).sub(o).normalize(); this.onFire?.(); }
     const L = [];
     for (const t of targets) {
       if (!t.alive) continue;
-      _b.copy(t.pos).setY(t.pos.y + (t.height || 1.7) * 0.6).sub(o); const l = _b.length(); if (l > CHARM.range || l < 0.01) continue; _b.divideScalar(l);
-      const off = Math.acos(clamp(_b.dot(d), -1, 1)) - t.radius / Math.max(2, l); if (t !== this.locked && off > cone) continue;
-      const w = this.world?.(o, _b, l - t.radius - 0.2); if (w) continue;
-      L.push({ t, k: t === this.locked ? -9 : off + l * 0.006, l });
+      const v = new THREE.Vector3().copy(t.pos).setY(t.pos.y + (t.height || 1.7) * 0.6).sub(o), l = v.length(); if (l > STAR.range || l < 0.01) continue; v.divideScalar(l);
+      const off = Math.acos(clamp(v.dot(d), -1, 1)) - t.radius / Math.max(2, l); if (t !== this.locked && off > cone + STAR.apart) continue;
+      if (this.world?.(o, v, l - t.radius - 0.2)) continue;
+      L.push({ t, v, l, off, k: t === this.locked ? -9 : off + l * 0.006 });
     }
-    L.sort((a, b) => a.k - b.k);
-    if (L[0] && !wide) d.copy(L[0].t.pos).setY(L[0].t.pos.y + (L[0].t.height || 1.7) * 0.6).sub(o).normalize();
-    const R = _V.crossVectors(d, UP).normalize(), from = this.held === 'gun' && this.aimK > 0.7 ? this.gun.localToWorld(_b.copy(this.gun.userData.muzzle)).clone() : o.clone().addScaledVector(d, 0.5), col = this.skin?.gun ?? this.glow;
+    L.sort((p, q) => p.k - q.k);
+    // (the middle one is for whoever is nearest to the crosshair)
+    if (L[0] && !line && (L[0].t === this.locked || L[0].off < cone)) d.copy(L[0].v);
+    const R = _V.crossVectors(d, UP).normalize(), from = o.clone().addScaledVector(d, 0.45), col = this.skin?.gun ?? this.glow;
     for (let i = 0; i < n; i++) {
-      const q = L.length ? L[i % L.length] : null, s = n === 1 ? 0 : (i / (n - 1)) * 2 - 1, wait = i * (wide ? 0.012 : 0.035);
-      let to, l;
-      if (q) { to = _c.copy(q.t.pos).setY(q.t.pos.y + (q.t.height || 1.7) * (0.5 + 0.12 * i / n)); l = q.l; }
-      else { const v = _g1.copy(d).addScaledVector(R, s * (wide ? 0.55 : 0.05)).normalize(), r = wide ? 14 : CHARM.range, w = this.world?.(o, v, r); l = w ? w.t : r; to = _c.copy(o).addScaledVector(v, l); }
-      this.bullets.fire(from, to.clone(), { charm: true, color: col, of: q?.t.pos || null, h: (q?.t.height || 1.7) * 0.58, side: s, wait });
-      if (q) this.charms.push({ t: q.t, left: wait + flight(l), d: d.clone(), wide });
+      const s = (i / (n - 1)) * 2 - 1, v = _g1.copy(d).addScaledVector(R, line ? 0 : Math.tan(s * (wide ? STAR.wide : STAR.apart))).normalize(), wait = FLICK + (line ? i * 0.07 : 0);
+      let q = null; for (const c of L) { const near = Math.acos(clamp(c.v.dot(v), -1, 1)); if (near < (wide ? 0.12 : line ? 0.015 : 0.045) + (c.t.radius + 0.12) / Math.max(1, c.l) && (!q || c.l < q.l)) q = c; }
+      const r = wide ? 16 : STAR.range, w = q ? null : this.world?.(o, v, r), l = q ? q.l : w ? w.t : r, to = q ? _c.copy(o).addScaledVector(v, l).lerp(_b.copy(q.t.pos).setY(q.t.pos.y + (q.t.height || 1.7) * 0.6), 0.6) : _c.copy(o).addScaledVector(v, l);
+      this.bullets.fire(from, to.clone(), { star: true, color: col, of: q?.t.pos || null, h: q ? to.y - q.t.pos.y : 1, wait });
+      if (q) this.stars.push({ t: q.t, left: wait + flight(l, true), d: v.clone(), wide });
     }
-    audio.play('slash', { vol: 0.42, rate: 1.7, gap: 0.03 }); if (wide) audio.play('dash', { vol: 0.5, rate: 1.4 });
-    this.gun.userData.fire(); this.recoil = 1; this.aimK = Math.max(this.aimK, 0.55); this.shake = Math.max(this.shake, wide ? 0.25 : 0.05);
+    audio.play('slash', { vol: 0.42, rate: 1.9, gap: 0.03 }); if (wide) audio.play('dash', { vol: 0.5, rate: 1.4 });
+    this.gun.userData.fire(FLICK); this.recoil = 1; this.flick = 0; this.aimK = Math.max(this.aimK, 0.9); this.shake = Math.max(this.shake, wide ? 0.25 : 0.05);
     if (wide) this.punchCb?.(0.35);
     K.fire(free); if (free) K.aimT = 0.5;
   }
   // those that have arrived
   land(dt, P) {
-    if (!this.charms.length) return;
-    for (const c of this.charms) {
+    if (!this.stars.length) return;
+    for (const c of this.stars) {
       if ((c.left -= dt) > 0) continue; c.over = true; const t = c.t; if (!t.alive) continue;
       const m = (t.pinned = t.pinned && this.now - t.pinned.at < 6 ? t.pinned : { n: 0, at: 0 }); m.at = this.now; m.n++; slow(t, this.now); if (c.wide) wound(t, this.now);
-      this.hit(t, { dmg: CHARM.dmg * (this.cls.gun.dmg ?? 1), gun: true, light: true, hitstop: 0.012, slow: true, wound: c.wide }, P, c.d);
-      if (m.n < CHARM.most || !t.alive) continue;
-      // (six of them: they burn as one)
+      this.hit(t, { dmg: STAR.dmg * (this.cls.gun.dmg ?? 1), gun: true, light: true, hitstop: 0.012, slow: true, wound: c.wide }, P, c.d);
+      if (m.n < STAR.most || !t.alive) continue;
+      // (six of them: they go off as one)
       m.n = 0; const at = _b.copy(t.pos).setY(t.pos.y + (t.height || 1.7) * 0.55).clone();
-      this.temporal.sheets.burst(at, 16, { r: 0.4, speed: 5, floor: t.pos.y }); this.fx.ring(at, 2.2 + t.radius, { life: 0.35, color: this.glow }); this.fx.sparksAt(at, 26, { color: this.glow, speed: 10, life: 0.4, width: 0.035, grav: 0 });
-      this.hit(t, { dmg: CHARM.burst * (this.cls.gun.dmg ?? 1), gun: true, heavy: true, hitstop: 0.05, dazeAdd: 0.12, slow: true }, P, c.d); this.kit.mark('charmBurst');
+      this.fx.ring(at, 2.2 + t.radius, { life: 0.35, color: this.glow }); this.fx.sparksAt(at, 26, { color: this.glow, speed: 10, life: 0.4, width: 0.035, grav: 0 });
+      this.hit(t, { dmg: STAR.burst * (this.cls.gun.dmg ?? 1), gun: true, heavy: true, hitstop: 0.05, dazeAdd: 0.12, slow: true }, P, c.d); this.kit.mark('charmBurst');
     }
-    this.charms = this.charms.filter((c) => !c.over);
+    this.stars = this.stars.filter((c) => !c.over);
   }
 
   // life, to you and to whoever fights beside you (n): the street's fight and the mission say what it is worth there
@@ -992,10 +1052,10 @@ export class HumanSword {
     if (kind === 'plunge') { if (P.grounded) return; mv = this.moves.plunge; }
     else if (!P.grounded) {
       if (kind !== 'attack') return;
-      const n = prev?.mv.air ? this.combo : 0; mv = this.moves.air[n % this.moves.air.length]; this.combo = n + 1;
+      const n = prev?.mv.air || (this.airLine && this.comboGap < 0.45) ? this.combo : 0; this.airLine = true; mv = this.moves.air[n % this.moves.air.length]; this.combo = n + 1;
     } else if (kind === 'launch') { mv = this.moves.launch; this.combo = 0; }
     // the dash attack: running fast, or attacking out of the dash's follow-through
-    else if ((Math.hypot(P.vel.x, P.vel.z) > P.run * P.fast + 1 && !prev) || (prev?.mv.clip === 'k_rush' && !prev.mv.arcs.length)) { mv = { ...this.moves.run, dashAtk: true, hitstop: 0.09 }; this.combo = 0; }
+    else if ((Math.hypot(P.vel.x, P.vel.z) > P.run * P.fast + 1 && !prev) || (prev?.mv.clip === this.rush && !prev.mv.arcs.length)) { mv = { ...this.moves.run, dashAtk: true, hitstop: 0.09 }; this.combo = 0; }
     else if (this.kit.whirl && (prev?.mv.whirl || this.combo >= this.moves.ground.length)) { mv = this.moves.whirl; this.kit.mark('whirlCut'); }
     // (sword and pistol: a pause after the second cut or the third, and it goes on another way. A cut in the air or a launcher in between counts anew)
     else if (this.off && this.line === 'pause' && this.combo >= 2 && this.combo < 5 && (prev || this.comboGap < 0.45)) mv = this.moves.pause[this.combo++ - 2];
@@ -1004,6 +1064,7 @@ export class HumanSword {
       this.line = null; if (!(prev || this.comboGap < 0.45) || this.combo >= this.moves.ground.length) this.combo = 0;
       mv = this.moves.ground[this.combo++];
     }
+    if (!mv.air) this.airLine = false;
     if (kind === 'launch') this.kit.mark('launch');
     // the frenzy speeds every cut up
     const sp = this.kit.speed; if (this.cast) this.cast.back *= 0.55; // (the hand wants it again)
@@ -1057,20 +1118,23 @@ export class HumanSword {
     const K = this.kit, air = !P.grounded;
     let dist = DASH_DIST, d;
     if (opts.ult) { d = opts.to.clone().sub(P.pos).setY(0); dist = d.length(); d.normalize(); }
-    else { d = this.dirFrom(P, I); K.useDash(); if (air) this.airDashes--; }
-    const up = !opts.ult && !!I?.jump;                                   // jump held: the dash carries you upward
+    else { d = this.dirFrom(P, I); if (!opts.hop) { K.useDash(); if (air) this.airDashes--; } }
+    const back = opts.back || null; if (back) dist = opts.hop ? 4 : 5.5;
+    const up = !opts.ult && !back && !!I?.jump;                                   // jump held: the dash carries you upward
     const gun = K.gun && !opts.ult;
     // the rifle's: a leap away from what is ahead (or along the stick), eyes on it all the while
     const leap = gun && K.scope;
     if (leap) { dist = RIFLE.back; if (Math.hypot(I.move.x, I.move.y) < 0.25) d.set(-Math.sin(this.camForward()), 0, -Math.cos(this.camForward())); P.yaw = this.camForward(); }
+    else if (back) P.yaw = Math.atan2(back.pos.x - P.pos.x, back.pos.z - P.pos.z); // (and the Duelist's: away, facing them)
     else P.yaw = Math.atan2(d.x, d.z);
-    const dur = opts.ult ? 0.4 : air ? AIR_DASH_DUR : DASH_DUR;
-    this.act = { kind: 'dash', dir: d, dist, dur, from: P.pos.clone(), gun, ult: !!opts.ult, air: air || up, up, zone: opts.to || null, flow: !opts.ult && !leap && !up && this.stick > 0.7, shed: 0 };
+    const dur = opts.ult ? 0.4 : back ? 0.42 : air ? AIR_DASH_DUR : DASH_DUR;
+    this.act = { kind: 'dash', dir: d, dist, dur, from: P.pos.clone(), gun, ult: !!opts.ult, air: air || up, up, zone: opts.to || null, back: gun ? null : back, hop: !!opts.hop, lift: back && !air ? (opts.hop ? 4.6 : 2.4) : 0, flow: !opts.ult && !leap && !back && !up && this.stick > 0.7, shed: 0 };
+    if (back && !air) { P.grounded = false; P.state = 'air'; P.pos.y += 0.05; }
     if (up) { P.grounded = false; P.state = 'air'; P.pos.y += 0.05; K.mark('dashUp'); }
     this.t = 0; this.hits.clear();
-    if (leap && d.x * Math.sin(P.yaw) + d.z * Math.cos(P.yaw) < 0.3) this.ch.play('jump', { fade: 0.05, time: 0.1, speed: 1.3, restart: true });
+    if ((leap || back) && d.x * Math.sin(P.yaw) + d.z * Math.cos(P.yaw) < 0.3) this.ch.play('jump', { fade: 0.05, time: 0.1, speed: 1.3, restart: true });
     else if (gun) this.ch.play('k_dash', { fade: 0.05, time: 0.05, speed: 1.7, restart: true });
-    else { this.ch.play('k_rush', { fade: 0.04, time: RUSH.dash0, restart: true }); this.ch.scrub(RUSH.dash0); }
+    else { this.ch.play(this.rush, { fade: 0.04, time: RUSH.dash0, restart: true }); this.ch.scrub(RUSH.dash0); }
     const col = opts.ult || K.raging ? this.rage : this.pale;
     this.fx.ring(_a.copy(P.pos).setY(P.pos.y + 0.05), opts.ult ? 3.4 : 2.2, { life: 0.35, color: col });
     this.fx.sparksAt(_a.copy(P.pos).setY(P.pos.y + 0.6), opts.ult ? 30 : 14, { speed: 7, dir: d.clone().negate(), spread: 0.8, floor: P.pos.y, color: col, width: 0.03, grav: 0 });
@@ -1139,7 +1203,7 @@ export class HumanSword {
   // A foe's blow reaches you, from a point on the ground. Returns 'dodge' (mid-dash), 'block' (the Shroud took it:
   // the dash comes back sooner) or 'hit' (a stagger).
   takeHit(from, P) {
-    if (this.act?.kind === 'dash' || this.act?.kind === 'art') { if (this.act.kind === 'dash') this.temporal.spared(P); return 'dodge'; }
+    if ((this.act?.kind === 'dash' && !this.act.hop) || this.act?.kind === 'art') { if (this.act.kind === 'dash') this.temporal.spared(P); return 'dodge'; }
     const dx = from.x - P.pos.x, dz = from.z - P.pos.z, d = Math.hypot(dx, dz) || 1;
     const facing = (dx * Math.sin(P.yaw) + dz * Math.cos(P.yaw)) / d;
     if (this.act?.kind === 'guard' && facing > 0.1) {
@@ -1198,7 +1262,6 @@ export class HumanSword {
         f = (rmAt(mv.rm, 'fwd', tc + 0.01) - rmAt(mv.rm, 'fwd', tc - 0.01)) / 0.02 * rate * a.warp;
         l = (rmAt(mv.rm, 'left', tc + 0.01) - rmAt(mv.rm, 'left', tc - 0.01)) / 0.02 * rate * Math.min(1, a.warp);
       }
-      if (a.shove > 0) f -= a.shove;
       if (a.home && this.t < mv.t[0] + mv.t[1] * 0.6) f += Math.min(9, a.home * 6);
       const t = a.target;
       if (t && t.alive && this.t < mv.t[0] + mv.t[1] * 0.6) P.yaw += angDiff(P.yaw, Math.atan2(t.pos.x - P.pos.x, t.pos.z - P.pos.z)) * Math.min(1, dt * 16);
@@ -1219,7 +1282,7 @@ export class HumanSword {
       // (with the stick held it comes down to a sprint and no further: you run on out of it)
       const k = Math.min(1, this.t / a.dur), on = a.flow ? P.sprint * P.fast : 0, sp = on + (a.dist / a.dur - on) * 2 * (1 - k);
       v.x = a.dir.x * sp * (a.up ? 0.6 : 1); v.z = a.dir.z * sp * (a.up ? 0.6 : 1);
-      v.y = a.up ? sp * 0.62 : P.grounded || a.air ? 0 : v.y - 24 * dt;
+      v.y = a.up ? sp * 0.62 : a.lift ? a.lift * (1 - 2 * k) : P.grounded || a.air ? 0 : v.y - 24 * dt;
       return;
     }
     if (a.kind === 'hit') { v.x *= Math.exp(-dt * 8); v.z *= Math.exp(-dt * 8); v.y -= 24 * dt; return; }
@@ -1249,7 +1312,12 @@ export class HumanSword {
     if (a.kind === 'art') { if (a.mv) this.temporal.playOut(dt, P, a); return; }
     if (a.kind === 'dash') {
       const k = Math.min(1, this.t / a.dur);
-      this.temporal.shed(P, a, k);
+      if (!a.hop) this.temporal.shed(P, a, k);
+      if (a.back) {
+        if (!a.fired && this.t > 0.2) { a.fired = true; this.off.parting(P, targets, a.back, this.now); }
+        if (k >= 1) { P.vel.multiplyScalar(0.3); this.end(P); }
+        return;
+      }
       if (!a.gun) {
         this.ch.scrub(RUSH.dash0 + (RUSH.dash1 - RUSH.dash0) * k);
         // the cleaving strike: everything along the path gets cut, and slowed
@@ -1296,7 +1364,7 @@ export class HumanSword {
 
   // the end of the rush: the follow-through after the dash, quickly back to stance
   finishMove() {
-    const mv = { clip: 'k_rush', start: RUSH.dash1, speed: 1.6, seg: [RUSH.dash1, RUSH.dash1 + 0.01, RUSH.dash1 + 0.02, RUSH.end], arcs: [], rangeM: 0, cone: 0, dmg: 0, rm: null };
+    const mv = { clip: this.rush, start: RUSH.dash1, speed: 1.6, seg: [RUSH.dash1, RUSH.dash1 + 0.01, RUSH.dash1 + 0.02, RUSH.end], arcs: [], rangeM: 0, cone: 0, dmg: 0, rm: null };
     return makeWarp(mv, RUSH.dash1);
   }
 
@@ -1305,7 +1373,7 @@ export class HumanSword {
     const [tw, ts, tr] = mv.t;
     mv.phase = this.t < tw ? 'wind' : this.t < tw + ts ? 'swing' : 'recover';
     this.ch.scrub(clipTime(mv, this.t));
-    if (this.off) { this.off.step(dt, P, targets, this.t); if (a.shove > 0) a.shove = Math.max(0, a.shove - dt * 26); }
+    if (this.off) { this.off.step(dt, P, targets, this.t); }
     if (mv.phase !== 'wind') this.slashes(P);
     if ((mv.toss || mv.gust) && !a.gone && this.cls.fan && this.t > tw + ts * (mv.gust ? 0.3 : 0.6)) this.letGo(a, P, targets);
     // the whirlwind cuts again and again as it turns

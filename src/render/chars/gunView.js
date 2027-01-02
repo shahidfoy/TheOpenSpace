@@ -8,7 +8,7 @@ import { PISTOL_LEN } from './gun.js';
 // chase camera, apply() after, update() for the blend weights, and ray() for the line a shot follows.
 
 const _r = new THREE.Vector3(), _f = new THREE.Vector3();
-export const ADS_FOV = 40;
+export const ADS_FOV = 40, SIGHT_FOV = 30;     // (and the Duelist's pistol, held up to the eye)
 const SCOPE = { fov: 12, min: 5, max: 22 };      // the rifle's scope: its lens, and how far the wheel turns it
 
 export class GunView {
@@ -33,19 +33,19 @@ export class GunView {
     this.shown = {};
   }
   // Whether aim is held, from this frame's input (null kit: no gun out). The right button aims and F still blocks; on a
-  // touch screen the BLOCK button opens and shuts a rifle's scope. Through the scope the wheel is its zoom
+  // touch screen the BLOCK button opens and shuts a rifle's scope, and brings the Duelist's pistol up and down. Through the scope the wheel is its zoom
   aiming(I, kit) {
     if (!kit) { this.held = false; this.btn = !!I.guardBtn; return false; }
-    if (!kit.scope) { I.guard = !!I.guardKey; return !!I.rmb; }
+    if (!kit.scope && !kit.sights) { I.guard = !!I.guardKey; return !!I.rmb; }
     if (I.guardBtn && !this.btn) this.held = !this.held;
     this.btn = !!I.guardBtn;
     I.guard = !!I.guardKey && !I.guardBtn;
     const on = !!I.rmb || this.held;
-    if (on) { this.scopeFov = THREE.MathUtils.clamp(this.scopeFov * (I.zoom || 1), SCOPE.min, SCOPE.max); I.zoom = 1; }
+    if (on && kit.scope) { this.scopeFov = THREE.MathUtils.clamp(this.scopeFov * (I.zoom || 1), SCOPE.min, SCOPE.max); I.zoom = 1; }
     return on;
   }
   // the lens while aiming, and how much slower the view turns through it
-  fov(kit) { return kit?.scope ? this.scopeFov : ADS_FOV; }
+  fov(kit) { return kit?.scope ? this.scopeFov : kit?.sights ? SIGHT_FOV : ADS_FOV; }
   sens(kit) { return kit?.scope ? 1 - this.adsK * (1 - this.scopeFov / 55) : 1 - this.adsK * 0.5; }
   // gun: the shotgun is out; ads: aim is held. o: { lookX, lookY (this frame's look input), speed (m/s over the
   // ground, in body lengths), kit (for the shell count), on (the crosshair is over a target) }. Returns the
@@ -112,12 +112,18 @@ export class GunView {
 // the gun as a first-person view model: on the camera, low and to the right, barrel down the view. vm: GunView.vm
 const FPS_Q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0)));
 const _q = new THREE.Quaternion(), _e = new THREE.Euler();
-// side: 1 the right hand, -1 the left
-export function mountFps(gun, camera, scene, recoil = 0, vm = null, side = 1) {
+// side: 1 the right hand, -1 the left. sights: held up to the eye in the middle, so that you look along the top of it (its sights are
+// a little above its barrel) and the front one stands just under the crosshair
+export function mountFps(gun, camera, scene, recoil = 0, vm = null, side = 1, sights = false) {
   if (camera.parent !== scene) scene.add(camera);
   if (gun.parent !== camera) { camera.add(gun); gun.scale.set(1, 1, 1); }
   const s = (gun.userData.size || PISTOL_LEN) / PISTOL_LEN, v = vm || { x: 0, y: 0, rx: 0, ry: 0, dip: 0 };
   gun.position.set((0.1 * side + v.x) * s, (-0.135 + v.y + recoil * 0.02 - v.dip * 0.14) * s, (-0.46 + recoil * 0.07) * s);
   gun.quaternion.copy(_q.setFromEuler(_e.set(v.rx + recoil * 0.13 - v.dip * 0.7, v.ry, v.ry * 0.6 + v.dip * 0.25))).multiply(FPS_Q);
-  if (gun.userData.charms) { gun.rotateY(0.95); gun.scale.setScalar(0.66); gun.position.x += 0.05 * s; gun.position.y += 0.01 * s; } // (cards: their faces to you, leaning to the middle)
+  if (sights) {
+    gun.position.set(v.x * 0.35 * s, -(gun.userData.muzzle?.y ?? 0.058 * s) - (0.041 - v.y * 0.35 + v.dip * 0.16) * s, (-0.5 + recoil * 0.05) * s);
+    gun.quaternion.copy(_q.setFromEuler(_e.set(v.rx * 0.3 + recoil * 0.1 - v.dip * 0.6, v.ry * 0.3, v.ry * 0.4 + v.dip * 0.25))).multiply(FPS_Q);
+  }
+  // (the stars: across from the middle, tipped so that their faces show; out to the side as they go)
+  if (gun.userData.stars) { gun.position.set((0.02 + v.x + recoil * 0.2) * s, (-0.115 + v.y - v.dip * 0.14) * s, -0.42 * s); gun.rotateY(0.9 - recoil * 1.5); gun.rotateX(-0.5); }
 }

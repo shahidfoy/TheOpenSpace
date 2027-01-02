@@ -88,7 +88,7 @@ export class Bullets {
   // one bolt from `from` to `to`. kind: 'world' (leaves a mark; n is the surface normal), 'target', or 'air'
   fire(from, to, { kind = 'air', n = null, color = 0x39d8ff, speed = 240, ...o } = {}) {
     if (o.fan) return o.fan.spin(from, to, o.up); if (o.gust) return o.gust.blowGust(from, to.clone().sub(from).normalize()); // (the medium's fan thrown, and its gust: katana.js)
-    if (o.charm) return charmsOf(this.scene).fly(from, to, { color, ...o }); // (a paper charm: mediumKit.js)
+    if (o.star || o.charm) return charmsOf(this.scene).fly(from, to, { color, ...o }); // (a throwing star or a paper charm: mediumKit.js)
     const b = this.bolts[this.bi]; this.bi = (this.bi + 1) % this.bolts.length;
     b.from.copy(from); b.dir.copy(to).sub(from);
     b.len = b.dir.length(); if (b.len < 1e-3) return;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { oneMeshEach } from './oneMesh.js';
 import { liveGun, PISTOL_LEN } from './gun.js';
 import { makeScythe } from './sniperKit.js';
-import { makeCharms, makeFan } from './mediumKit.js';
+import { makeFan, makeStars } from './mediumKit.js';
 import { UNLOCK } from '../../data/loot.js';
 import { locker } from '../../sim/locker.js';
 
@@ -110,13 +110,6 @@ function gun(s, glow, build, { muzzle, flash = 1, base = 2.3, more = {} }) {
   Object.assign(g.userData, more(s)); return g;
 }
 const hand = () => ({}), long = (s) => ({ size: s, scopeY: 0.128 * s, butt: 0.33 * s, rail: [0.2 * s, 0.44 * s, 0.022 * s] });
-// a slip of paper that is not one of the usual charms: its ground, its ink, its seal; punched: two holes, as in a ticket
-const slips = {};
-const slip = (key, ground, ink, seal, punched = false) => (slips[key] ||= (() => {
-  const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d'); g.fillStyle = ground; g.fillRect(0, 0, 64, 128); g.strokeStyle = g.fillStyle = ink; g.lineCap = 'round'; g.lineWidth = 2.5; g.strokeRect(4, 4, 56, 120);
-  if (punched) { for (const [y, w] of [[18, 40], [30, 28], [42, 36], [88, 40], [100, 22]]) g.fillRect(12, y, w, 5); g.fillRect(12, 56, 40, 20); g.fillStyle = ground; g.fillRect(16, 60, 32, 12); g.fillStyle = seal; g.beginPath(); g.arc(46, 104, 9, 0, 7); g.fill(); g.fillStyle = '#2a140c'; for (const x of [22, 34]) { g.beginPath(); g.arc(x, 114, 3.4, 0, 7); g.fill(); } } else { for (const [a, b, d, e] of [[32, 12, 32, 76], [16, 26, 48, 22], [18, 44, 47, 42], [30, 46, 14, 74], [34, 46, 50, 72], [20, 84, 45, 82]]) { g.lineWidth = 4 + ((a + b) % 3); g.beginPath(); g.moveTo(a, b); g.quadraticCurveTo((a + d) / 2 + 3, (b + e) / 2 - 3, d, e); g.stroke(); } g.fillStyle = seal; g.fillRect(24, 94, 17, 17); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
-})());
 const FAR = {
   stutter: (len) => gun(len / PISTOL_LEN, 0x7dff5a, ({ add, box, tube, energy }) => {
     const a = std(0x3b4250, 0.6, 0.42), b = std(0x15171d, 0.4, 0.6), w = std(0xe8e2d2, 0.1, 0.5);
@@ -168,9 +161,9 @@ const FAR = {
     for (let i = 0; i < 9; i++) { const a = (i / 8 - 0.5) * Math.PI * 1.15; add(new THREE.ConeGeometry(0.01 * k, (i % 2 ? 0.1 : 0.16) * k, 4).scale(1, 1, 0.5).translate(0, 0.085 * k, 0).rotateZ(-a), i % 2 ? gold : energy, 0.53, 0.058); } add(new THREE.TorusGeometry(0.05 * k, 0.006 * k, 6, 28), gold, 0.53, 0.058);
     add(box(0.1, 0.024, 0.016), gold, 0.05, 0.1); add(tube(0.0165, 0.17), w, 0.05, 0.128); add(tube(0.019, 0.05, 0.026), gold, 0.158, 0.128); add(tube(0.022, 0.004), energy, 0.1835, 0.128);
   }, { muzzle: [1.14, 0.058], flash: 2.2, more: long }),
-  // ---- the medium's charms
-  ink: (s) => makeCharms(s / PISTOL_LEN, 0xd8f4ff, { n: 5, w: 0.05, h: 0.14, map: () => slip('ink', '#14131a', '#eef4f8', '#3a6ea8') }),
-  ticket: (s) => makeCharms(s / PISTOL_LEN, 0xffa02a, { n: 4, w: 0.066, h: 0.12, map: () => slip('ticket', '#e8c98a', '#3a1c10', '#b02a1a', true) }),
+  // ---- the medium's stars
+  ink: (s) => makeStars(s / PISTOL_LEN, 0xd8f4ff, { points: 3, body: 0x3a4048, dark: 0x0c0d12 }),
+  ticket: (s) => makeStars(s / PISTOL_LEN, 0xffa02a, { points: 6, body: 0xe8c98a, dark: 0x8a4a1c, hole: 0.26 }),
 };
 // (size: the blade's length, or the gun's; for the sniper's two and the fan, the size of who holds them)
 export const makeClose = (id, size) => CLOSE[UNLOCK[id]?.look.kind]?.(size) || null;
