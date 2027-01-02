@@ -119,8 +119,12 @@ All of them are on the street at the same time and fight with the real moves of 
 Ryfts, step out of red, block yellow, heal (the Medium), help up whoever is down and hold an anchor's ring with you. In a car they
 ride along out of sight. What they do not do: take keys, start anchors, open chests or call the skiff. That is for you to decide.
 
-- To the rules they are players with a mark, `bot` (`src/sim/mission/sim.js`). They find nothing, count as half a player for how many
-  Ryfts come, hit half as hard as you, never use a lift, and nobody waits for them at the skiff. One left lying gets up after 40 s.
+- To the rules they are players with a mark, `bot` (`src/sim/mission/sim.js`). They find nothing,
+  hit half as hard as you, never use a lift, and nobody waits for them at the skiff. One left lying gets up after 40 s.
+- Each one makes the mission harder (`RULES.bot…` in `sim.js`): it counts as 0.7 of a player for how many Ryfts come and as 0.85 for the
+  health of mini-bosses, bosses and gods, adds only a little to an anchor you are holding, and a Ryft goes for you before it goes for them.
+- So does every friend (`RULES.crew`): more Ryfts at once, all of them with more health, mini-bosses, bosses and gods that strike oftener, and
+  an anchor that charges hardly faster for a crew. A mission alone, with nobody along, is the measure and is not touched by this.
 - What they would press is decided in `src/sim/mission/botMind.js` (plain, tested without a game). Their bodies, and changing places
   with one, are in `src/render/mission/squad.js`, on the machine that has the rules: yours alone, or the host's.
 

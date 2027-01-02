@@ -32,6 +32,10 @@ export const RULES = {
   bleedT: 32, recalls: 2,                        // s a fallen one lasts; how often the skiff can pull somebody back up
   botUpT: 40,                                    // s an AI teammate lies there before it gets up by itself, hurt
   reach: 3.4, pick: 2.4, wakePack: 46,
+  bot: 0.7, botGreat: 0.85,                      // an AI teammate: how much of a player it is for how many come at you, and for how much the great ones have in them
+  botRing: 0.5, botLure: 6,                      // how much of one for charging an anchor beside you; and how many m further off than you it looks to a Ryft
+  // for each one of you beyond the first: what a Ryft has more in it, by its rank; how much oftener the great ones strike; how much faster an anchor charges
+  crew: { common: 0.15, elite: 0.25, great: 0.7, haste: 0.15, ring: 0.2 },
   hold: { key: 1.5, anchor: 1, core: 2.4, beacon: 1.6, revive: 2.6 },
 };
 
@@ -92,8 +96,9 @@ export class MissionSim {
     this.fields.delete(a); this.fields.delete(b); return true;
   }
   removePlayer(id) { const p = this.players.get(id); if (!p || p.gone) return; p.gone = true; p.using = null; this.emit('left', { p: id, name: p.name }); }
-  // (how many of you there are, for how much comes at you: an AI teammate is half of one)
-  count() { let n = 0; for (const p of this.players.values()) if (!p.gone && !p.lost) n += p.bot ? 0.5 : 1; return Math.max(1, Math.floor(n + 0.01)); }
+  // (how many of you there are, for how much comes at you. force: to the fraction; count: in whole Ryfts)
+  force(bot = RULES.bot) { let n = 0; for (const p of this.players.values()) if (!p.gone && !p.lost) n += p.bot ? bot : 1; return Math.max(1, n); }
+  count() { return Math.round(this.force()); }
   // a crew with nobody left standing: no lift comes for it any more (the only player there is still has them)
   get wiped() { const L = [...this.players.values()].filter((p) => !p.gone); return L.filter((p) => !p.bot).length > 1 && !L.some((p) => this.up(p)); }
   // who a Ryft is after: one of you, or a medium's paper double
@@ -314,7 +319,7 @@ export class MissionSim {
 
   // ---------------- more of them
   load() { let n = 0; for (const f of this.foes.values()) if (f.st !== 'dead' && f.awake) n += f.T.score; return n; }
-  cap() { const n = this.count() - 1, k = this.diff.press; return Math.round((this.phase === 'anchors' ? 11 + 5 * n : this.phase === 'extract' || this.phase === 'land' ? 13 + 6 * n : this.phase === 'boss' || this.phase === 'god' ? 5 + 4 * n : 8 + 4 * n) * k); }
+  cap() { const n = this.force() - 1, k = this.diff.press; return Math.round((this.phase === 'anchors' ? 11 + 6 * n : this.phase === 'extract' || this.phase === 'land' ? 13 + 7 * n : this.phase === 'boss' || this.phase === 'god' ? 5 + 5 * n : 8 + 5 * n) * k); }
   // may another small one go for this player now?
   tokens(f, p) { let n = 0; for (const o of this.foes.values()) if (o !== f && o.target === p.id && (o.st === 'wind' || o.st === 'act')) n++; return n < (this.diff.press > 1.2 ? 3 : 2); }
   fieldOf(p) {
@@ -401,11 +406,12 @@ export class MissionSim {
     for (const a of this.anchors) {
       if (a.k >= 1) { done++; continue; }
       if (!a.on) continue;
-      let n = 0; for (const p of this.players.values()) if (this.up(p) && Math.hypot(p.x - a.x, p.z - a.z) < RULES.anchorR) n++;
+      let n = 0, ai = 0; for (const p of this.players.values()) if (this.up(p) && Math.hypot(p.x - a.x, p.z - a.z) < RULES.anchorR) p.bot ? ai++ : n++;
+      if (ai) n = Math.max(1, n + ai * RULES.botRing); // (one of them alone holds it as well as you do; beside you they add a little)
       a.blocked = false; for (const f of this.foes.values()) if (f.st !== 'dead' && f.frozen <= 0 && Math.hypot(f.x - a.x, f.z - a.z) < RULES.anchorBlock) a.blocked = true;
       a.held = n > 0;
       const T = RULES.anchorT * (1 + 0.15 * (this.count() - 1));
-      a.k = clamp(a.k + dt * (n ? ((1 + 0.35 * (n - 1)) * (a.blocked ? (this.count() > 1 ? 0.35 : 0.55) : 1)) / T : -1 / (this.count() > 1 ? 100 : 180)), 0, 1); // (alone you cannot hold the ring and clear it at once)
+      a.k = clamp(a.k + dt * (n ? ((1 + RULES.crew.ring * (n - 1)) * (a.blocked ? (this.count() > 1 ? 0.35 : 0.55) : 1)) / T : -1 / (this.count() > 1 ? 100 : 180)), 0, 1); // (alone you cannot hold the ring and clear it at once)
       if (a.k >= 1) { done++; this.emit('anchored', { id: a.id, n: this.anchors.filter((q) => q.k >= 1).length }); this.give('crystal', 2); }
     }
     if (done === this.anchors.length) this.nextStage();

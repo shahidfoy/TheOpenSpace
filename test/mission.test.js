@@ -25,7 +25,7 @@ function toChoice(S, ids = ['p0']) {
   const M = S.map, me = ids[0];
   for (const stage of S.stages) {
     assert.equal(S.phase, stage, S.mission.id);
-    if (stage === 'keys') for (const k of M.keys) { put(S, me, k); run(S, 1); slay(S, me); hold(S, me, k.id, 2); assert.ok(S.keys.find((q) => q.id === k.id).got, k.id); }
+    if (stage === 'keys') for (const k of M.keys) { put(S, me, k); run(S, 1); slay(S, me); put(S, me, k); hold(S, me, k.id, 2); assert.ok(S.keys.find((q) => q.id === k.id).got, k.id); }
     if (stage === 'hunt') { put(S, me, M.hunt[0]); run(S, 2.5); slay(S, me); }
     if (stage === 'anchors') for (const a of M.anchors) { put(S, me, a); hold(S, me, a.id, 1.3); for (let t = 0; t < 90 && S.anchors.find((q) => q.id === a.id).k < 1; t += 0.5) { run(S, 0.5); if (S.phase === 'anchors') slay(S, me); put(S, me, a); } }
     if (stage === 'gates') for (const g of M.gates) { put(S, me, g); run(S, 0.1); }
@@ -46,8 +46,8 @@ test('every place of every map can be stood on, and reached from the start', asy
 });
 
 test('every mission can be played from its start to the skiff, its boss or god and all', async () => {
-  for (const m of MISSIONS) {
-    const M = await m.load(), S = new MissionSim({ map: M, mission: m, seed: 11 }); S.addPlayer('p0', { name: 'P0' });
+  for (const m of MISSIONS) for (const mates of [0, 3]) {
+    const M = await m.load(), S = new MissionSim({ map: M, mission: m, seed: 11 }); S.addPlayer('p0', { name: 'P0' }); for (let i = 0; i < mates; i++) S.addPlayer(`b${i}`, { bot: true });
     toChoice(S);
     if (!m.god) { put(S, 'p0', M.core); hold(S, 'p0', 'core', 3); assert.equal(S.phase, 'boss', m.id); run(S, 3); slay(S); }
     assert.ok(S.bossDone && S.phase === 'choice', m.id);
@@ -263,8 +263,27 @@ test('you change places with a teammate: bodies stay, what you found stays yours
   assert.ok(S.swap('p0', 'b1')); assert.deepEqual([p.x, p.z, p.hp, p.cls, b.x, b.hp, b.cls], [9, 3, 90, 'sniper', 0, 20, 'duelist']); assert.equal(p.haul.crystal, 4); assert.equal(p.stats.kills, 7); assert.equal(f.target, 'b1'); assert.equal(f.threat.b1, 5); assert.ok(!p.bot && b.bot);
   S.claim('b1', { t: 'down' }); assert.ok(!S.swap('p0', 'zz'));
 });
-test('AI teammates find nothing, count for half and keep nobody waiting at the skiff', () => {
-  const S = make(1); assert.equal(S.count(), 1); withAI(S, 2); assert.equal(S.count(), 2); S.addPlayer('b3', { bot: true }); assert.equal(S.count(), 2);
+test('everybody who comes along, friend or AI, brings more Ryfts and harder ones; alone it is as it always was', () => {
+  const with_ = (players, bots) => { const S = make(players); for (let i = 0; i < bots; i++) S.addPlayer(`b${i}`, { bot: true }); return S; }, hp = (S, t) => makeFoe(S, t, 0, 30).max;
+  let was = with_(1, 0); assert.equal(was.count(), 1); assert.equal(hp(was, 'riftborn'), RYFTS.riftborn.hp); assert.equal(was.cap(), 8);
+  for (let n = 1; n < 4; n++) { const S = with_(1, n); assert.ok(S.cap() > was.cap() && S.count() >= was.count() && S.count() > 1, `${n}`); for (const t of ['riftborn', 'ravager', 'stalker']) assert.ok(hp(S, t) > hp(was, t), `${n} ${t}`); was = S; }
+  was = with_(1, 0); assert.equal(hp(was, 'shadling'), RYFTS.shadling.hp);
+  for (let n = 2; n < 5; n++) { const S = with_(n, 0); assert.equal(S.count(), n); assert.ok(S.cap() > was.cap() && S.cap() > with_(1, n - 1).cap(), `${n}`); for (const t of ['riftborn', 'ravager', 'stalker', 'shadling']) assert.ok(hp(S, t) > hp(was, t), `${n} ${t}`); was = S; }
+});
+test('a boss strikes oftener the more of you there are, a small one does not', () => {
+  const cd = (players, type) => { const S = make(players), f = makeFoe(S, type, 0, 30, { awake: true }), a = f.T.attacks[0]; for (const o of [...S.keys, ...S.packs, ...S.caches]) o.up = true; S.spawnT = 1e9; f.st = 'act'; f.atk = a; f.t = 9; S.R = Object.assign(() => 0.5, { pick: (L) => L[0] }); S.step(0.05); return f.cd; };
+  assert.ok(cd(4, 'riftborn') < cd(2, 'riftborn') && cd(2, 'riftborn') < cd(1, 'riftborn')); assert.equal(cd(4, 'shadling'), cd(1, 'shadling'));
+});
+test('a Ryft goes for you sooner than for an AI teammate who is a little nearer, and for the teammate when you are far off', () => {
+  const aim = (you, mate) => { const S = make(1); S.addPlayer('b1', { bot: true }); for (const o of [...S.keys, ...S.packs, ...S.caches]) o.up = true; S.spawnT = 1e9; const at = S.grid.snap(0, 12), f = makeFoe(S, 'shadling', at.x, at.z, { awake: true }); S.claim('b1', { t: 'me', in: 0 }); const b = S.players.get('b1'), p = S.players.get('p0'); p.x = at.x + you; p.z = b.z = at.z; b.x = at.x - mate; S.step(0.05); return f.target; };
+  assert.equal(aim(9, 5), 'p0'); assert.equal(aim(25, 5), 'b1');
+});
+test('AI teammates beside you hardly hurry an anchor; one alone in the ring still holds it', () => {
+  const k = (you, bots) => { const S = make(1); for (let i = 0; i < bots; i++) S.addPlayer(`b${i}`, { bot: true }); S.phase = 'anchors'; const a = S.anchors[0]; a.on = true; for (const p of S.players.values()) { const near = p.bot || you; p.x = a.x + (near ? 0 : 40); p.z = a.z; } S.stepAnchors(1); return a.k; };
+  assert.ok(k(true, 3) > 0 && k(true, 3) <= k(true, 0) * 1.1); assert.ok(k(false, 1) > 0); assert.equal(k(false, 0), 0);
+});
+test('AI teammates find nothing and keep nobody waiting at the skiff', () => {
+  const S = make(1); withAI(S, 2); S.addPlayer('b3', { bot: true });
   toChoice(S, ['p0']); put(S, 'p0', S.map.beacon); hold(S, 'p0', 'beacon', 3); const E = run(S, RULES.callT + 30, () => { S.foes.clear(); put(S, 'p0', S.map.beacon); }), r = E.filter((e) => e.e === 'result');
   assert.equal(r.length, 1); assert.equal(r[0].r.how, 'won'); assert.equal(r[0].r.team, 1); assert.equal(r[0].r.ai, 3);
 });

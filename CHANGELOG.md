@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.94.0] - 2027-01-02
+
+### Changed
+
+- Extraction missions are harder when you are not alone, and more so with each friend or AI teammate: more Ryfts at once, more health in all of them, mini-bosses, bosses and gods that strike more often, and anchors that no longer charge much faster for a crew. Ryfts go for players before they go for AI teammates. Missions with nobody along are as they were.
+
 ## [0.93.0] - 2027-01-02
 
 ### Added
@@ -2387,7 +2393,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.93.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.94.0...HEAD
+[0.94.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.93.0...v0.94.0
 [0.93.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.92.0...v0.93.0
 [0.92.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.91.1...v0.92.0
 [0.91.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.91.0...v0.91.1
