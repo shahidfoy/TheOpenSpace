@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.89.0] - 2027-01-02
+
 ### Added
 
 - Six new extraction missions: Dotonbori, Times Square, Tokyo Station, Westminster, Asakusa and Paris, with two new kinds of task (rifts against the clock, and sieges).
@@ -30,6 +32,7 @@ All notable changes to this project are documented here. The format follows
 
 - The Duelist fights with sword and pistol together: a shot in every cut, a second combo if you pause after the second or third hit, and shots from the run, the launcher and the air. The pistol stays in the left hand, the sword in the right, and guarding takes both hands on the sword.
 - Thumbs and fingers close round every weapon.
+- Missions on a phone: a god's health bar no longer lies over its face, the settings have room when the phone is held sideways, and the great bosses ask less of the processor.
 - Every Ryft and boss has a new, sculpted body with its own way of moving.
 - New treasure chests, and gems on the ground that shine and can be told apart.
 - The mission menu is new: each mission with its boss in its own street, who is there, and what can be found.
@@ -2313,7 +2316,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.88.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.89.0...HEAD
+[0.89.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.88.0...v0.89.0
 [0.88.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.87.0...v0.88.0
 [0.87.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.86.0...v0.87.0
 [0.86.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.3...v0.86.0

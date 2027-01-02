@@ -212,3 +212,8 @@ body:not(.mission-crew) .mh-crew { display: none; }
 /* (Deploy is always in reach, however much there is to set above it) */
 .xm-set .xm-go { position: sticky; bottom: -18px; z-index: 2; margin-left: -18px; margin-right: -18px; padding: 10px 18px 18px; background: linear-gradient(transparent, rgba(18, 16, 22, 0.97) 12px); } .xm .xm-set .xm-go > .xm-big { min-height: 54px; font-size: 24px; }
 @media (max-width: 899px) { .xm-set .xm-go { bottom: 0; } }
+/* (a phone: a god's name and bar are no bigger than anybody's, or they lie over its face; and held sideways, what to do is told only while there are wards to break) */
+@media (pointer: coarse), (max-width: 899px) { .mh-boss.god > b { font-size: 13.5px; } .mh-boss.god .h i { height: 8px; } }
+@media (max-height: 520px) and (max-width: 899px), (max-height: 520px) and (pointer: coarse) { .mh-top.fight:not(:has(.mh-boss.warded)) .mh-goal { display: none; } }
+/* (held sideways there are some 230 pixels for all there is to choose: the three ways to go lie in one row under it) */
+@media (max-height: 520px) { .xm .xm-set .xm-go { flex-wrap: nowrap; gap: 5px; } .xm .xm-set .xm-go > * { flex: 1 1 0; min-height: 44px; padding: 4px 6px; font-size: 13px; line-height: 1.1; text-align: center; } .xm .xm-set .xm-go > .xm-big { flex: 1.5 1 0; min-height: 44px; font-size: 19px; } }

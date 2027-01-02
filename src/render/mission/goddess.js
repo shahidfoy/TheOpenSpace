@@ -57,14 +57,17 @@ export async function makeGoddess(type, color, design = null) {
     if (out.some((q) => q?.line)) { const l = new THREE.SkinnedMesh(o.geometry, Array.isArray(o.material) ? out.map((q) => (q?.line ? q.ink : none)) : out[0].ink); l.bind(o.skeleton, o.bindMatrix); l.frustumCulled = false; l.morphTargetInfluences = o.morphTargetInfluences; l.morphTargetDictionary = o.morphTargetDictionary; l.name = 'goddess-line'; o.parent.add(l); l.position.copy(o.position); l.quaternion.copy(o.quaternion); l.scale.copy(o.scale); }
   }
   // her hair's own springs, in her own small space: however big she is, and wherever she flies, they are no stiffer for it
-  const S = vrm.springBoneManager, hang = []; if (S) for (const j of S.joints) { j.center = body; hang.push({ j, p: j.settings.gravityPower, d: j.settings.gravityDir.clone() }); } S?.setInitState?.(); S?.reset();
-  const map = X.paint(lean() ? 1024 : 2048); bin.push(map); const W = X.dress({ vrm, body, rest, at, U, map, look }), P = {}, mem = { blink: 2 + Math.random() * 2 };
+  // (those of the hair it came with are let go: that hair is not drawn, and nearly all the springs were its)
+  const S = vrm.springBoneManager, hang = []; if (S) for (const j of [...S.joints]) { if (/_Hair/.test(j.bone.name)) { S.deleteJoint(j); continue; } j.center = body; hang.push({ j, p: j.settings.gravityPower, d: j.settings.gravityDir.clone() }); } S?.setInitState?.(); S?.reset();
+  const map = X.paint(lean() ? 1024 : 2048); bin.push(map); const W = X.dress({ vrm, body, rest, at, U, map, look }), P = {}, mem = { blink: 2 + Math.random() * 2 }, EVERY = lean() ? 1 / 32 : 1 / 76, late = { d: 0, x: 0, y: 0, z: 0, turn: 0 }; let was = null;
   const g = {
     root, vrm, uniforms: U, wear: W, design: X, big: X.big, type, places: rest, measured: tell, held: mem,
     // s: what it is at. t: seconds, d: since the last picture, v: how fast it goes, W: 0 to 1 as it winds up, A: 1 as it strikes and back to 0 after, p: how far through the
     // strike it is (a beam's is seconds long), daz, reel: 0 to 1, kind and id: of the attack ('' when there is none), ph: its phase, shield: 1 behind its wards, st: the state by name.
     // go: how it moved since the last picture, in its own metres { x, y, z, turn } and, smoothed, sx, sz
+    // All of it, every fold, is worked out anew each time: on a phone 30 times a second at most, and on a screen that shows 144 pictures a second every other one. What went by between is made up for; a new attack never waits
     pose(s, go) {
+      late.d += s.d; for (const k of ['x', 'y', 'z', 'turn']) late[k] += go[k] || 0; if (s.d > 0 && late.d < EVERY && was === s.st + s.id) return; was = s.st + s.id; s = { ...s, d: late.d }; go = { ...go, x: late.x, y: late.y, z: late.z, turn: late.turn }; late.d = late.x = late.y = late.z = late.turn = 0;
       X.pose(vrm, P, s, mem, rest); const g = 0.25 + Math.min(0.5, s.v * 0.05);
       for (const { j, p, d } of hang) { const q = Math.sin(s.t * 1.7 + j.bone.position.x * 30) * 0.05; j.settings.gravityPower = p + g * 0.35; j.settings.gravityDir.copy(d).multiplyScalar(0.4).add({ x: q * 4, y: 0.35, z: -0.5 - s.v * 0.12 }).normalize(); }
       vrm.update(Math.min(0.05, s.d)); root.updateWorldMatrix(true, true); H.getRawBoneNode('head').getWorldPosition(U.uHead.value); U.uHead.value.y += 0.07 * root.getWorldScale(mem.sc ||= new THREE.Vector3()).y; W.update(s, go, P); const e = 1 - Math.exp(-Math.min(0.05, s.d) * 6); U.uWild.value += (P.wild - U.uWild.value) * (P.wild > U.uWild.value ? e * 2.5 : e); U.uFrown.value = P.angry; U.uPh.value += (s.ph - U.uPh.value) * e * 0.3; U.uCrack.value += ((s.ph ? 1 : s.daz * 0.6) - U.uCrack.value) * e * 0.3;
