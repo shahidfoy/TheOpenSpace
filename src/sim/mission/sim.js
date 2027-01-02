@@ -133,7 +133,7 @@ export class MissionSim {
       case 'use': { const u = m.on ? this.usable(p, m.id) : null; if (u?.id !== p.using) { p.using = u?.id ?? null; p.useT = 0; } return; }
       case 'down': if (this.up(p)) this.fall(p); return;
       case 'recall': if (p.down && !p.lost) this.recall(p); return;
-      case 'shot': this.emit('shot', { p: id, a: (m.a || []).slice(0, 3).map((v) => num(v)), b: (m.b || []).slice(0, 3).map((v) => num(v)), k: ['rifle', 'mount', 'charm', 'fan', 'fanup', 'gust'].includes(m.k) ? m.k : 'pistol' }); return;
+      case 'shot': this.emit('shot', { p: id, a: (m.a || []).slice(0, 3).map((v) => num(v)), b: (m.b || []).slice(0, 3).map((v) => num(v)), k: ['rifle', 'mount', 'charm', 'star', 'fan', 'fanup', 'gust'].includes(m.k) ? m.k : 'pistol' }); return;
       case 'fx': if (['tdash', 'counter', 'slice', 'mark', 'echo', 'slowaim', 'mend', 'seal', 'decoy', 'shrine', 'ping'].includes(m.k)) this.emit('art', { p: id, k: m.k, x: num(m.x), z: num(m.z), h: num(m.h), f: m.f ?? null }); return;
       default:
     }

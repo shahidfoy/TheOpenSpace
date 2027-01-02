@@ -29,7 +29,7 @@ export const FOOT = { dashN: 3, dashCd: 1.8, hitRefund: 0.4 };
 
 export class BladeKit {
   // cls: the class it belongs to (chars/classes.js); none: the mech's, sword and pistol
-  constructor(cls = null) { this.cls = cls; this.K = { ...KIT, ...(cls ? FOOT : null), ...cls?.kit }; this.scope = !!cls?.gun.scope; this.breathes = !!cls?.breath; this.reset(); }
+  constructor(cls = null) { this.cls = cls; this.K = { ...KIT, ...(cls ? FOOT : null), ...cls?.kit }; this.scope = !!cls?.gun.scope; this.sights = !!cls?.twin; /* (the pistol held up to the eye: gunView.js) */ this.breathes = !!cls?.breath; this.reset(); }
   reset() {
     this.weapon = 'sword';
     this.ammo = this.K.mag; this.reload = 0; this.fireCd = 0; this.idleT = 0;

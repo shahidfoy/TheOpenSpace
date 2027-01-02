@@ -6,7 +6,7 @@
 //   gun:   { name, scope: aimed through a scope, and shots go through a crosshair on the street too }
 //   twin: the sword in the right hand and the pistol in the left, both at once (chars/gunblade.js)
 //   breath: its awakening is Hold Breath and its ultimate Clear The Line (chars/sniperArts.js), not the sword's
-//   fan: its blade is the fan and its gun the charms (chars/mediumKit.js), its ultimate the Paper Shrine (chars/mediumArts.js);
+//   fan: its blade is the fan and its gun the throwing stars (chars/mediumKit.js), its ultimate the Paper Shrine (chars/mediumArts.js);
 //          rage: the colour of its awakening, in which every cut heals whoever is near
 //   kit:   what differs from the pistol's numbers (chars/bladeKit.js KIT)
 const KEY = 'openspace_class', CHAR_KEY = 'openspace_char2';
@@ -26,9 +26,9 @@ export const CLASSES = [
     kit: { mag: 5, fireT: 0.95, reloadT: 1.9, aimT: 1.5 },
   },
   {
-    id: 'medium', name: 'Medium', arms: 'Blade fan and charms', text: 'Heals the team, slows whatever comes near, and leaves paper doubles for them to chase.',
+    id: 'medium', name: 'Medium', arms: 'Blade fan and throwing stars', text: 'Heals the team, slows whatever comes near, and leaves paper doubles for them to chase.',
     role: 'MEDIUM', glow: 0x4dffb0,
-    blade: { name: 'FAN', reach: 0.15, dmg: 0.88, speed: 1.14 }, gun: { name: 'CHARMS', scope: false },
+    blade: { name: 'FAN', reach: 0.15, dmg: 0.88, speed: 1.14 }, gun: { name: 'STARS', scope: false },
     fan: true, rage: 0xa6ff5a,
     kit: { mag: 8, fireT: 0.38, reloadT: 0.9, aimT: 0.8 },
   },

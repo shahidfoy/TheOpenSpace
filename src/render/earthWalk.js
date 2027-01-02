@@ -152,7 +152,8 @@ export class EarthWalk {
       this.sword.stopCb = (t) => { if (this.view.fight) this.view.fight.hitStop(t); else this.sword.hitstop = Math.max(this.sword.hitstop, t); };
       this.sword.onHeal = (n) => { this.view.fight?.heal(n); if (!this.relay) for (const m of this.squad || []) if (!m.down && m !== this.member) m.hp = Math.min(100, m.hp + n); }; // (a medium's: for everyone you walk with)
       const ground = worldOfHeight((x, z) => this.view.groundAtXZ(x, z));
-      this.sword.world = this.sword.kit.scope ? worldOfStreet(ground, () => this.farCols) : ground;
+      this.sword.assist = true;
+      this.sword.world = this.sword.kit.scope || this.sword.kit.sights ? worldOfStreet(ground, () => this.farCols) : ground;
       this.sword.onFire = () => this.gunView?.fired(); this.sword.onGunHit = (k) => this.gunView?.hit(k);
     }
   }
@@ -314,21 +315,22 @@ export class EarthWalk {
     this.airK = (this.airK ?? 1) + ((below ? 0 : 1) - (this.airK ?? 1)) * Math.min(1, dt * 2);
     breezeAt((this.air ||= new THREE.Vector3()), this.view.osm?.U?.uTime.value ?? performance.now() / 1000, this.view.wx, this.airK, P.pos); // (on the trees' clock: the gust that leans them over is the one you feel)
     if (this.ch?.spring) this.ch.spring.breeze = this.air;
-    // a rifle out: the crosshair and the mouse to move it, the view over the shoulder or through the scope
-    const kit = S?.kit.scope ? S.kit : null, rifle = !!kit?.gun && P.state !== 'swim' && !held;
+    // a rifle out, or the Duelist's pistol: the crosshair and the mouse to move it, the view over the shoulder or, aiming, from the
+    // eyes (through the scope, or with the pistol held up before you)
+    const kit = S?.kit.scope || S?.kit.sights ? S.kit : null, out_ = !!kit?.gun && P.state !== 'swim' && !held, rifle = out_ && kit.scope;
     let ads = 0, sens = 1;
     if (kit) {
-      const G = (this.gunView ||= new GunView()), aim = G.aiming(I, rifle ? kit : null);
-      ads = G.update(dt, rifle, aim, { lookX: I.lookX, lookY: I.lookY, kit, on: S.aimOn, speed: Math.hypot(P.vel.x, P.vel.z) / 4 });
+      const G = (this.gunView ||= new GunView()), aim = G.aiming(I, out_ ? kit : null);
+      ads = G.update(dt, out_, aim, { lookX: I.lookX, lookY: I.lookY, kit, on: S.aimOn, speed: Math.hypot(P.vel.x, P.vel.z) / 4 });
       sens = G.sens(kit); G.begin(camera);
-      this.view.app.input?.setAim?.(rifle && !this.view.app.hud?.panel);
-      S.aim = rifle ? G.ray() : null; S.cam = camera; S.ads = ads > 0.05; S.locked = fight?.lock || null;
+      this.view.app.input?.setAim?.(out_ && !this.view.app.hud?.panel);
+      S.aim = out_ ? G.ray() : null; S.cam = camera; S.vm = G.vm; S.ads = ads > 0.05; S.locked = fight?.lock || null;
     } else if (this.gunView && !this.gunView.el.hidden) this.lower();
     const lock = ads > 0.05 ? null : fight?.lock || null;
     this.colT -= dt;
-    if (this.colT <= 0) { this.view.osm.collidersNear(P.pos.x, P.pos.z, 90, this.cols); this.railCols.length = 0; this.view.osm.rail?.railsNear(P.pos.x, P.pos.z, 12, this.railCols); this.view.osm.roadTunnels.walls(P.pos.x, P.pos.z, 12, this.railCols); this.clearCols(); this.cols.push(...this.railCols); if (rifle) this.view.osm.collidersNear(P.pos.x, P.pos.z, 130, this.farCols); this.colT = 0.25; }
+    if (this.colT <= 0) { this.view.osm.collidersNear(P.pos.x, P.pos.z, 90, this.cols); this.railCols.length = 0; this.view.osm.rail?.railsNear(P.pos.x, P.pos.z, 12, this.railCols); this.view.osm.roadTunnels.walls(P.pos.x, P.pos.z, 12, this.railCols); this.clearCols(); this.cols.push(...this.railCols); if (out_) this.view.osm.collidersNear(P.pos.x, P.pos.z, 130, this.farCols); else if (kit?.sights) this.farCols.length = 0; /* (its shots between the cuts are close ones) */ this.colT = 0.25; }
     this.camYaw -= I.lookX * 0.006 * sens;
-    this.camPitch = THREE.MathUtils.clamp(this.camPitch + I.lookY * 0.004 * sens, rifle ? -1.1 : -0.6, 1.2);
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch + I.lookY * 0.004 * sens, out_ ? -1.1 : -0.6, 1.2);
     this.camDist = THREE.MathUtils.clamp(this.camDist * (I.zoom || 1), 1.8, 14);
     const g = this.view.cameraRoom(P.pos.x, P.pos.z, P.pos.y).lo;
     // the sword first: its hit-stop slows the body for a beat (C cycles the camera here, so B alone awakens)
@@ -337,15 +339,15 @@ export class EarthWalk {
     if (S && (swimming || held)) S.update(0, null, P, [], false); // (the blade stays sheathed in the water)
     else if (S) {
       S.camYaw = this.camYaw;
-      if (!rifle && fight?.counterT > 0 && (I.attack || I.attackHold) && S.act?.kind !== 'dash') fight.lunge(P);
-      pdt = S.update(pdt, { ...I, rage: 0 }, P, fight ? fight.targets(P, rifle ? 130 : 30) : [], true);
+      if (!rifle && ads < 0.05 && fight?.counterT > 0 && (I.attack || I.attackHold) && S.act?.kind !== 'dash') fight.lunge(P);
+      pdt = S.update(pdt, { ...I, rage: 0 }, P, fight ? fight.targets(P, rifle ? 130 : out_ ? 90 : 30) : [], true);
       this.fx.update(dt);
     }
     if (fight) fight.breathK = Math.min(S?.arts?.calm ?? 1, S?.temporal?.calm ?? 1); // (you move at your own pace while the street slows)
     if (S?.stance) S.stance.P = P;
     // locked on: the camera swings round behind you to hold the target
     if (I.lookX || I.lookY) this.lookT = 0; else this.lookT = (this.lookT || 0) + dt;
-    const foe = lock || (fight && !rifle && this.framed(P, fight)); // (with a rifle the aim is your own)
+    const foe = lock || (fight && !rifle && ads < 0.05 && this.framed(P, fight)); // (with a rifle, or aiming, the aim is your own)
     this.fightK = THREE.MathUtils.clamp((this.fightK || 0) + (foe ? dt : -dt) * 1.5, 0, 1);
     if (lock) {
       const L = lock.pos, want = Math.atan2(-(L.x - P.pos.x), -(L.z - P.pos.z));

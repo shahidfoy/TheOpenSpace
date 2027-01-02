@@ -1,0 +1,20 @@
+// CLS=medium DIST=<a built folder> node scripts/duel-lab/runplay.mjs <out folder> [mission]   a run down a real street with the keys, every frame of it
+// written down (how evenly the player, the body and the camera move), and then the class's other weapon and its attacks, in pictures
+import fs from 'node:fs'; import { play } from '../mission-lab/play.mjs';
+const [, , out, mission = 'shibuya-breach'] = process.argv, cls = process.env.CLS || 'medium'; fs.mkdirSync(out, { recursive: true });
+await play(out, mission, async ({ p, run, wait }) => {
+  await wait(4000);
+  const key = (type, code, k, vk) => p.cdp('Input.dispatchKeyEvent', { type, code, key: k, windowsVirtualKeyCode: vk }), mouse = (type, button, buttons) => p.cdp('Input.dispatchMouseEvent', { type, x: 640, y: 300, button, buttons, clickCount: 1 });
+  const pic = async (n) => { const b = await p.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 88 }); fs.writeFileSync(`${out}/${cls}-${n}.jpg`, Buffer.from(b.data, 'base64')); };
+  console.log('class', await run('__app.earthView.walk.sword.cls.id'));
+  await run(`(() => { const w = __app.earthView.walk, c = __app.earthView.camera, L = window.__L = []; const V = new c.position.constructor(), f = (t) => { const h = w.ch.vrm.humanoid.getRawBoneNode('hips'); h.getWorldPosition(V); L.push([t, w.ctrl.pos.x, w.ctrl.pos.y, w.ctrl.pos.z, V.y - w.ctrl.pos.y, c.position.x, c.position.y, c.position.z, w.ch.root.position.y, w.ctrl.grounded ? 1 : 0]); if (window.__L) requestAnimationFrame(f); }; requestAnimationFrame(f); })()`);
+  if (cls === 'sniper') { await key('keyDown', 'KeyR', 'r', 82); await key('keyUp', 'KeyR', 'r', 82); await wait(500); }
+  const sling = () => run(`(() => { const S = __app.earthView.walk.sword, V = __app.earthView.walk.ctrl.vel; return JSON.stringify({ gun: S.kit.gun, held: S.held, onBack: +S.slingK.toFixed(2), speed: +Math.hypot(V.x, V.z).toFixed(1) }); })()`);
+  await key('keyDown', 'KeyW', 'w', 87); await wait(1200); await pic('run-0'); console.log(await sling()); await wait(2400); await pic('run-1'); console.log(await sling()); await wait(900); await pic('run-2');
+  const L = await run('(() => { const L = window.__L; window.__L = null; return JSON.stringify(L.slice(20)); })()'); fs.writeFileSync(`${out}/${cls}-run.json`, L); await key('keyUp', 'KeyW', 'w', 87);
+  const A = JSON.parse(L), q = (a, k) => a.sort((x, y) => x - y)[Math.floor(a.length * k)], dts = [], sp = [], dy = [], cs = [], cy = []; for (let i = 1; i < A.length; i++) { const d = (A[i][0] - A[i - 1][0]) / 1000; if (d < 0.001) continue; dts.push(d * 1000); sp.push(Math.hypot(A[i][1] - A[i - 1][1], A[i][3] - A[i - 1][3]) / d); dy.push(Math.abs(A[i][2] - A[i - 1][2]) * 1000); cs.push(Math.hypot(A[i][5] - A[i - 1][5], A[i][7] - A[i - 1][7]) / d); cy.push(Math.abs(A[i][6] - A[i - 1][6]) * 1000); }
+  const s = (n, a) => console.log(n.padEnd(22), [0.05, 0.5, 0.95, 0.999].map((k) => q(a, k).toFixed(2)).join('  ')); s('frame ms', dts); s('speed m/s', sp); s('step up/down mm', dy); s('camera speed m/s', cs); s('camera up/down mm', cy); console.log('off the ground', A.filter((a) => !a[9]).length, 'of', A.length);
+  await wait(900); await pic('stopped'); console.log(await sling()); for (let i = 0; i < 5; i++) { await mouse('mousePressed', 'left', 1); await wait(60); await mouse('mouseReleased', 'left', 0); await wait(330); await pic('cut-' + (i + 1)); }
+  await wait(900); await key('keyDown', 'KeyR', 'r', 82); await key('keyUp', 'KeyR', 'r', 82); await wait(700); await mouse('mousePressed', 'left', 1); await wait(70); await pic('far-1'); await mouse('mouseReleased', 'left', 0); await wait(500);
+  await mouse('mousePressed', 'right', 2); await wait(900); await pic('aim-1'); await mouse('mousePressed', 'left', 3); await wait(90); await pic('aim-2'); await mouse('mouseReleased', 'left', 2); await mouse('mouseReleased', 'right', 0); await wait(600);
+}, { before: `localStorage.setItem('openspace_class', '{"emo":"${cls}"}');localStorage.setItem('openspace_char2', 'emo');` });
