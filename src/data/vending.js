@@ -47,7 +47,11 @@ export const CARDS = [
 export const SCHOOLS = { run: ['Speed', '走', '#0f7a55', '#2fd08a'], armor: ['Guard', '守', '#1d4fa8', '#5aa9ff'], power: ['Power', '力', '#a8281c', '#ff5a4a'], haste: ['Shadow', '影', '#5a2ab0', '#b07bff'], charge: ['Spirit', '気', '#a86a08', '#ffc23a'], regen: ['Life', '癒', '#b03a6c', '#ff8fbc'] };
 const level = (own, id) => Math.max(0, Math.min(TOP, Math.floor(+own?.[id] || 0)));
 const CARD = Object.fromEntries(CARDS.map((c) => [c.id, c])), schoolOf = (c) => STATS.find((k) => c[k]);
-export const starsOf = (s, id) => level(s?.cards, id), isHolo = (s, id) => !!(s?.holo?.[id] && starsOf(s, id));
+export const CARD_IDS = new Set(Object.keys(CARD));
+// (a star is a copy, and a copy is in the save or, as an NFT, in the wallet connected to the game: data/vault.js. Both count)
+export const localOf = (s, id) => level(s?.cards, id);
+export const starsOf = (s, id) => { const H = s?.vault?.has?.[id]; return H ? Math.min(TOP, localOf(s, id) + H[0] + H[1]) : localOf(s, id); };
+export const isHolo = (s, id) => !!((s?.holo?.[id] && localOf(s, id)) || s?.vault?.has?.[id]?.[1]);
 const worth = (s, id) => starsOf(s, id) * (isHolo(s, id) ? 1 + HOLO : 1); // (in stars)
 // the cards in the slots: always SLOTS long, only cards you have, none twice. A save from before there were slots gets its best
 // ones put in, of different schools where it can
@@ -79,7 +83,7 @@ export function draw(s, rnd = Math.random) {
   const L = CARDS.filter((c) => c.tier === t && open(s, c)), w = L.map((c) => { const n = starsOf(s, c.id); return n >= TOP ? 0.5 : n ? 1 : 3; }); let r = rnd() * w.reduce((a, b) => a + b, 0), i = 0;
   if (!L.length) return null;
   while (i < L.length - 1 && (r -= w[i]) >= 0) i++;
-  const { id } = L[i], was = starsOf(s, id), old = isHolo(s, id), shone = !isHolo(s, id) && (was >= TOP || rnd() < SHINE); deckOf(s); (s.cards ||= {})[id] = Math.min(TOP, was + 1); if (shone) (s.holo ||= {})[id] = 1;
+  const { id } = L[i], was = starsOf(s, id), old = isHolo(s, id), shone = !isHolo(s, id) && (was >= TOP || rnd() < SHINE); deckOf(s); if (was < TOP || !localOf(s, id)) (s.cards ||= {})[id] = localOf(s, id) + 1; if (shone) (s.holo ||= {})[id] = 1;
   if (!was) equip(s, id); return { card: L[i], level: starsOf(s, id), holo: isHolo(s, id), shone, isNew: !was, from: was && cardText(L[i], was, old), slot: was ? -1 : deckOf(s).indexOf(id) };
 }
 const SAYS = { run: 'running speed', armor: 'damage taken', power: 'damage', haste: 'dash recovery', charge: 'ultimate charge' };

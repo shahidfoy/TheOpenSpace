@@ -12,7 +12,7 @@
 // The character is the real one, taken out of the street for as long as this is open (hold / release) and drawn with
 // the street's own materials and lamps, so nothing has to be compiled. The pictures are put together in one shader
 // (PRINT); the words are HTML over it, in the style of the rest of the street (reentry.css).
-import { CARDS } from '../data/vending.js';
+import { CARDS, starsOf } from '../data/vending.js';
 import { cardPad, slots } from './mythics.js';
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
@@ -137,7 +137,7 @@ export class PauseMenu {
         { id: 'resume', name: 'RESUME', sub: co ? 'the others did not stop' : 'back to the mission', key: touch ? '' : 'M', body: tile('data-act="camView"', 'eye', 'CAMERA') + (co ? '' : tile('data-act="photo"', 'camera', 'PHOTO')) },
       ];
     }
-    const cards = { id: 'cards', name: 'MYTHICS', sub: `${CARDS.filter((c) => this.app.state.cards?.[c.id]).length} of ${CARDS.length} found`, go: 'data-open="cards"', body: slots(this.app.state) + tile('data-open="cards"', 'cards', 'INVENTORY · EQUIP') };
+    const cards = { id: 'cards', name: 'MYTHICS', sub: `${CARDS.filter((c) => starsOf(this.app.state, c.id)).length} of ${CARDS.length} found`, go: 'data-open="cards"', body: slots(this.app.state) + tile('data-open="cards"', 'cards', 'INVENTORY · EQUIP') };
     if (I.arcade) return [ // (indoors: the way out, what you won, and the settings)
       { id: 'eden', name: 'LEAVE', sub: 'back to the street', body: tile('data-act="arcadeOut"', 'exit', 'LEAVE THE ARCADE') },
       { id: 'plush', name: 'PLUSHIES', sub: `${PLUSH.filter((p) => this.app.state.plush?.[p.id]).length} of ${PLUSH.length} found`, body: `<div class="pm-plush">${PLUSH.map((p) => { const n = this.app.state.plush?.[p.id] || 0; return `<span class="${n ? 'on' : ''}"><b>${n ? p.name : '? ? ?'}</b>${n > 1 ? `<em>×${n}</em>` : ''}</span>`; }).join('')}</div>` },

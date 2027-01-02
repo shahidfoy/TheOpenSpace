@@ -1,6 +1,6 @@
 # DigitalOcean Functions project, deployed as the "api" component of the App Platform app
 # (see .do/app.yaml). Functions are served at /api/threats/feed, /api/weather/storms,
-# /api/arcade/play and /api/reports/send on the game's own domain.
+# /api/arcade/play, /api/cards/mint and /api/reports/send on the game's own domain.
 #
 # Optional threat-feed keys reach the function through the environment block below. App Platform
 # checks every dollar-brace reference in this file (comments included) against the api
@@ -37,6 +37,17 @@ packages:
         web: true
         limits:
           timeout: 15000
+          memory: 128
+  # Mythics cards as NFTs, by way of Tamamo → /api/cards/mint. Minting is off until it has two keys, TAMAMO_SECRET_KEY and
+  # TAMAMO_PUBLISHABLE_KEY. Set both on the api component first, then add an environment block here like the one of threats
+  # above, a line for each (docs/CARD_NFTS.md)
+  - name: cards
+    functions:
+      - name: mint
+        runtime: nodejs:18
+        web: true
+        limits:
+          timeout: 25000
           memory: 128
   # players' reports, made into GitHub issues → /api/reports/send. GITHUB_ISSUES_TOKEN must be set on the api component
   # before this is deployed (see above): a fine-grained token for this repository alone, Issues: read and write
