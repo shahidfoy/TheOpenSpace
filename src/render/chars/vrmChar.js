@@ -717,6 +717,7 @@ export class VrmChar {
     this.mixer.update(dt);
     if (this.wide) this.clearHips();
     this.onPose?.(dt);                // overrides on the normalized bones (sword grip) before they reach the mesh
+    this.meal?.update(dt);            // (a drink or a snack in the hand, over that: meal.js)
     this.overlay?.();                 // and what is laid over those for a moment (a hand on a ledge: ledgePose.js)
     this.limp?.();                    // and a body that has been knocked down, or thrown off a board, over all of it (playerDoll.js)
     this.vrm.update(dt);              // humanoid -> raw bones, spring-bone hair and cloth, expressions

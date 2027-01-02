@@ -21,6 +21,7 @@ import { buildGrove } from './grove.js';
 import { buildPets } from './pets.js';
 import { lean } from '../lean.js';
 import { LIFE, sunlit } from './treeOfLife.js';
+import { buildMachines } from './machines.js';
 import { buildSeats } from './seats.js';
 import { chop, quickRays } from './chop.js';
 import { awayFrom, seen } from './sight.js';
@@ -64,7 +65,7 @@ export async function buildEden(view) {
   buildQuarters(A, view, ctx); into('quarters'); await breath();
   A.box = box0;
   buildGrove(A, wings); await breath();
-  await buildPets(A, view, ctx, wings); buildSeats(A, ctx.seats); // (once every wing's walls and benches are there to walk round)
+  await buildPets(A, view, ctx, wings); buildSeats(A, ctx.seats); buildMachines(A, ctx, wings); // (once every wing's walls and benches are there to walk round)
   await smoothen(S); // (no hard box edges and no faceted columns aboard)
   await breath();
   for (const g of Object.values(wings)) mergeStatic(A, g);

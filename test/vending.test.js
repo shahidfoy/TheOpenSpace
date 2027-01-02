@@ -62,3 +62,12 @@ test('every arcade has drinks, snacks and Mythics cards, with room to stand befo
     for (const v of P.vends) { const x = v.x + Math.sin(v.ry) * 1.05, z = v.z + Math.cos(v.ry) * 1.05; for (const o of [...P.cabs, ...P.cranes, ...P.decor]) assert.ok(Math.hypot(o.x - x, o.z - z) > 0.55, `${A.id} ${v.kind}`); assert.equal(machineAt(P.vends, { x, y: 0, z }), v); }
   }
 });
+
+test('Eden\'s machines stand in their wings, clear of its doorways, and sell what there is', async () => {
+  const { SPOTS } = await import('../src/render/eden/machines.js'), { ROOM } = await import('../src/render/eden/layout.js');
+  for (const [w, kind, x, z] of SPOTS) { const r = ROOM[w]; assert.ok(KINDS[kind], kind); assert.ok(x - 0.52 > r.x0 && x + 0.52 < r.x1 && z - 0.38 > r.z0 && z + 0.38 < r.z1, `${w} ${kind}`); assert.ok(Math.abs(x) - 0.52 > 3, 'not in the doorway'); }
+});
+test('a machine is made of corners shared between its triangles, and every one of them is on the sheet', async () => {
+  const { machineShape } = await import('../src/render/vend/machine.js');
+  for (const k of ['drinks', 'drinksB', 'snacks', 'cards']) for (const n of [12, 0]) { const g = machineShape(k, n), P = g.attributes.position; assert.ok(g.index.count > P.count, `${k} ${n}`); for (const i of g.index.array) assert.ok(i < P.count); assert.ok(g.attributes.uv.normalized && g.attributes.normal.normalized); }
+});

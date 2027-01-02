@@ -641,6 +641,7 @@ export class ShipView {
     if (this.ui.act(a, it)) return;
     if (a === 'tutorial') this.tutorial.restart();
     else if (a === 'settings') { const H = this.app.hud; if (H.panel) H.close(); else H.open('settings'); }
+    else if (a === 'vend') this.app.hud.open('vend:' + it.arg); // (eden/machines.js)
     else if (a === 'wardrobe') this.openWardrobe();
     else if (a === 'missions') this.app.missions.open();
     else if (a === 'friends') this.app.together.open();
@@ -984,7 +985,7 @@ export class ShipView {
       // (a station's text can be live: a bed's growth, the lab's progress)
       const txt = near ? (typeof near.text === 'function' ? near.text() : near.text) : '';
       if (near !== this.near || txt !== this.nearText) {
-        this.near = near; this.nearText = txt;
+        this.near = near; this.nearText = txt; if (near?.act !== 'vend' && this.app.hud.panel?.startsWith('vend')) this.app.hud.close(); // (you walked off)
         this.$prompt.hidden = !near; this.$also.hidden = !near?.also; if (near?.also) this.$also.innerHTML = `${isTouch() ? '' : '<kbd>F</kbd> '}${near.also.text()}`;
         if (near) this.$prompt.innerHTML = `${isTouch() ? '' : '<kbd>E</kbd> '}${txt}`;
       }

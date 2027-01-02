@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RACKS, SHELVES, vendSheet } from './sheet.js';
+import { RACKS, SHELVES, packsIn, vendSheet } from './sheet.js';
 import { HIGH, Shape, product } from './products.js';
 
 // THE VENDING MACHINES, one design for the streets, the stations and the arcades: a stout cabinet inked at its corners, neon
@@ -66,7 +66,7 @@ function cards(S, n) {
 const MADE = new Map();
 // the shape of one, made once: kind 'drinks', 'drinksB', 'snacks', 'cards'
 export function machineShape(kind, n = 12) { // (n: 0 for the distance)
-  const k = `${kind}${n}`; if (!MADE.has(k)) { const S = new Shape(!n); n ||= 6; if (kind === 'snacks') snacks(S, n); else if (kind === 'cards') cards(S, n); else drinks(S, kind === 'drinksB' ? 1 : 0, n); MADE.set(k, S.geometry()); } return MADE.get(k);
+  const k = `${kind}${n}`; if (!MADE.has(k)) { const S = new Shape(!n); n ||= 6; if (kind === 'snacks') snacks(S, n); else if (kind === 'cards') { cards(S, n); packsIn(); } else drinks(S, kind === 'drinksB' ? 1 : 0, n); MADE.set(k, S.geometry()); } return MADE.get(k);
 }
 // the sheet as a material's own: lit from inside, its paint the machine's (aBase 0) or the sheet's own (1)
 export const sheetOpts = (more) => { const { map, glow } = vendSheet(); return { map, emissiveMap: glow, emissive: 0xffffff, emissiveIntensity: 0.3, vertexColors: true, ...more }; };

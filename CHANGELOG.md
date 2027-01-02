@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.87.0] - 2027-01-02
+
+### Added
+
+- What you buy from a vending machine is drunk or eaten: a bottle or a can goes up to the lips, a snack is bitten down to nothing, and crisps come out of the bag. You can walk on with it.
+- Vending machines on Eden: drinks, snacks and Mythics cards in the Grand Atrium, drinks and snacks in the hangar.
+
+### Changed
+
+- The Mythics cards and every vending machine load lighter, on a computer and on a phone. The cards' lettering comes with the first card you see instead of at the start of the game, the packs' pictures only where there is a card machine, and a machine's shape takes about a third of the memory it did.
+- A card's loop is not loaded for who has asked their browser to save data, and a tap loads one loop instead of two.
+
 ## [0.86.0] - 2027-01-01
 
 ### Added
@@ -2267,7 +2279,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.86.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.87.0...HEAD
+[0.87.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.86.0...v0.87.0
 [0.86.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.3...v0.86.0
 [0.85.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.2...v0.85.3
 [0.85.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.1...v0.85.2

@@ -16,7 +16,7 @@ const sign = (kind, cash) => `<div class="vm-sign"><b>${{ drinks: '<u>つめた�
 const slot = (in_, n, txt) => `<div class="vm-slot ${in_ ? 'full' : ''}" data-n="${n}"><div class="vm-tray">${in_ || '<span>とりだし口</span>'}</div><p>${txt}</p></div>`;
 
 // → what the panel shows (hud.js renderSheet). got: what the last buy gave you
-export function vendPanel(s, kind, boosts, got, n = 0) {
+export function vendPanel(s, kind, boosts, got, n = 0, aboard = false) {
   kind = KINDS[kind] ? kind : 'drinks'; const K = KINDS[kind], cash = s.wallet.credits;
   if (kind === 'cards') {
     const full = complete(s), C = got?.card, said = C && (got.shone && !got.from ? [`${RARITY[C.tier].name}, new and holographic!`, `${HOLO * 100}% stronger than a plain one.`] : got.from ? [got.shone ? 'Yours is holographic now!' : `Duplicate: ${got.level} stars.`, `${got.from.replace(/ .*/, '')} → ${cardText(C, got.level, got.holo)}`] : got.isNew ? [`New ${RARITY[C.tier].name} card${C.tier > 1 ? '!' : '.'}`, got.slot >= 0 ? 'It is equipped already.' : 'Your slots are full. Pick it to swap one.'] : ['', '']);
@@ -26,6 +26,6 @@ export function vendPanel(s, kind, boosts, got, n = 0) {
   }
   const G = got && GOODS[got.id];
   return { title: K.name, kicker: K.kicker, html: `<div class="vm ${kind}">${sign(kind, cash)}<div class="vm-win">${K.goods.map((id) => { const g = GOODS[id], b = boosts?.on.find((q) => q.id === id), poor = cash < g.price; return `<button class="vm-i ${b ? 'on' : ''}" style="--a:${g.a};--b:${g.b}" data-act="vendBuy" data-arg="${id}" ${poor ? 'disabled' : ''}><i>${pic(id)}</i><em><span>${g.price} cr</span><s></s></em><b>${g.name}</b><small>${b ? '<u>Working now.</u> ' : ''}${g.line}</small></button>`; }).join('')}</div>
-    ${slot(G && pic(got.id), n, G ? `<b>${G.name}.</b> ${G.line}` : 'Press a button. What you pick works at once.')}</div>` };
+    ${slot(G && pic(got.id), n, G ? `<b>${G.name}.</b> ${G.line}` : aboard ? 'Press a button. What lasts a while starts once you are on Earth.' : 'Press a button. What you pick works at once.')}</div>` };
 }
 export const boostChips = (B) => (B?.on || []).map((b) => `<span style="--a:${GOODS[b.id].a};--p:${Math.round((b.t / b.T) * 20) * 5}%"><i>${pic(b.id)}</i><b>${Math.ceil(b.t)}</b></span>`).join('');
