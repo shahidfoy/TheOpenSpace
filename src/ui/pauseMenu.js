@@ -123,7 +123,7 @@ export class PauseMenu {
     const tile = (at, ic, name) => `<button class="mn-tile" ${at}>${icon(ic)}<span>${name}</span></button>`;
     const veh = (k) => { const shot = vehicleShot(this.app, k, () => { this.stale = true; }), n = this.names[k] || k; return `<button class="mn-veh" data-act="${k === 'glider' || k === 'plane' ? 'launchAir' : 'deliverCar'}" data-arg="${k}" aria-label="${n}">${shot ? `<img src="${shot}" alt="">` : icon(vehicleIcon(k))}<span>${n}</span></button>`; };
     const cars = I.onFoot || I.driving ? (s.earth?.cars || []).filter((k) => this.names[k]) : [];
-    const go = I.ride ? (I.ride.doors ? ['alight', 'exit', 'GET OFF'] : null) : I.air ? ['eject', 'exit', 'EJECT'] : I.driving ? ['exitCar', 'exit', 'GET OUT'] : I.onFoot ? ['takeoff', 'up', 'TAKE OFF'] : null;
+    const go = I.ride ? (I.ride.doors || I.ride.wheel ? ['alight', 'exit', 'GET OFF'] : null) : I.air ? ['eject', 'exit', 'EJECT'] : I.driving ? ['exitCar', 'exit', 'GET OUT'] : I.onFoot ? ['takeoff', 'up', 'TAKE OFF'] : null;
     const W = e.walk, fight = !!I.fight?.fighting;
     const mates = (W.squad || []).map((m, i) => { const on = i === W.cur, can = I.onFoot && !on && !m.down && m.ch; return `<button class="pm-mate${on ? ' on' : ''}" data-mate="${i}" ${can ? '' : 'disabled'}><img src="${m.faces?.calm || studio.cast(m.def.id)}" alt=""><b>${this.esc(m.def.name)}</b><small>${on ? 'YOU' : m.down ? 'DOWN' : !m.ch ? 'ON THE WAY' : m.role}</small><i style="width:${Math.round(clamp((on && e.fight ? e.fight.hp : m.hp) / 100) * 100)}%"></i></button>`; }).join('');
     if (e.mission) {

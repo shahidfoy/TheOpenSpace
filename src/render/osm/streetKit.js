@@ -108,7 +108,7 @@ function fitProp(scene, kb, P) {
   return { geo: g, map };
 }
 
-// any kit file in public/models built the same way (asset_<name> roots, T_ / G_ materials): { name: { base, tint, glow, marks } }
+// any kit file in public/models built the same way (asset_<name> roots, T_ / G_ / W_ materials): { name: { base, tint, glow, marks } }
 export function loadKitFile(file, opts = {}) {
   const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`).setDecoderConfig({ type: 'wasm' });
   const loader = new GLTFLoader().setDRACOLoader(draco);
@@ -175,12 +175,12 @@ async function convert(scene, opts = {}) {
       if (k) marks[k] = at();
     });
     if (opts.print) { out[name] = printed(root, inv); continue; }
-    const parts = { base: [], tint: [], glow: [], screen: [] }; // (screen: `S_` video screens, with their UVs)
+    const parts = { base: [], tint: [], glow: [], screen: [], glass: [] }; // (screen: `S_` video screens, with their UVs; glass: `W_`, seen through)
     root.traverse((o) => {
       if (!o.isMesh) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       const mn = mats[0]?.name || '';
-      const kind = mn.startsWith('T_') ? 'tint' : mn.startsWith('G_') ? 'glow' : mn.startsWith('S_') ? 'screen' : 'base';
+      const kind = mn.startsWith('T_') ? 'tint' : mn.startsWith('G_') ? 'glow' : mn.startsWith('S_') ? 'screen' : mn.startsWith('W_') ? 'glass' : 'base';
       let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
       for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a);
       if (!g.attributes.normal) g.computeVertexNormals();
@@ -200,7 +200,7 @@ async function convert(scene, opts = {}) {
       parts[kind].push(g);
     });
     out[name] = { marks };
-    for (const k of ['base', 'tint', 'glow', 'screen']) if (parts[k].length) out[name][k] = mergeGeometries(parts[k]);
+    for (const k of ['base', 'tint', 'glow', 'screen', 'glass']) if (parts[k].length) out[name][k] = mergeGeometries(parts[k]);
     if (out[name].screen) screenUV(out[name].screen);
     // painted and tinted parts in one geometry (one draw call instead of two): aBase marks the painted ones
     const A = out[name];

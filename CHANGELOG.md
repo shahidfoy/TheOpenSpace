@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.95.0] - 2027-01-02
+
+### Added
+
+- Marina Bay in Singapore, built from drawings, map data and photographs: the Singapore Flyer, Gardens by the Bay, the Helix Bridge, the ArtScience Museum and the Esplanade theatres.
+- You can ride the Singapore Flyer. Press E at its terminal to step into a capsule, walk about or sit, look at it from outside, and get off at the platform or at any height. One turn takes four minutes.
+- Gardens by the Bay can be walked: 18 Supertrees covered in living plants, the Skyway 22 m up with a stair at each end, the Flower Dome, and the Cloud Forest with a path up its mountain.
+- "Ride the Singapore Flyer" and "Gardens by the Bay" in the list of activities.
+
+### Changed
+
+- Singapore's streets follow Singapore: no overhead wires, signs in English, local shop names and building colours, traffic markings for driving on the left, blue and yellow taxis, and low pavilions at their real height.
+
 ## [0.94.0] - 2027-01-02
 
 ### Changed
@@ -2393,7 +2406,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.94.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.95.0...HEAD
+[0.95.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.94.0...v0.95.0
 [0.94.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.93.0...v0.94.0
 [0.93.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.92.0...v0.93.0
 [0.92.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.91.1...v0.92.0

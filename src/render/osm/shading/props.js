@@ -208,14 +208,38 @@ export function glossyMaterial(U, opts = {}, name = 'veh-gloss') {
 }
 
 // lit parts of the street kit (lamp lenses, vending displays, signal lights): emissive in their own vertex colour
-export function glowMaterial(U, ramp) {
+// (solid: no near dissolve, for what you are inside of: flyer.js)
+export function glowMaterial(U, ramp, { solid = false } = {}) {
   const m = new THREE.MeshToonMaterial({ gradientMap: ramp, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0.4 });
-  m.name = 'osm-glow';
+  m.name = solid ? 'osm-glow-solid' : 'osm-glow';
   return bind(m, U, (sh) => {
     vertexPatch(sh);
     clearWays(sh);
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${NEAR_FADE}`)
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${solid ? '' : NEAR_FADE}`)
       .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * signGlow(vColor.rgb);');
+  });
+}
+// GLASS YOU CAN SEE THROUGH (the conservatories at Gardens by the Bay, the Flyer's capsules): clear where you look straight
+// into it, the sky in it where you look along it, with a painter's streaks of light across the panes. The picture's own alpha
+// says what is ground (post/ink.js), so it is left as it is. clear: how much it hides, seen straight on
+export function glassMaterial(U, ramp, clear = 0.16) {
+  const m = new THREE.MeshToonMaterial({ gradientMap: ramp, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+  m.name = 'osm-glass';
+  m.clear = { value: clear };
+  return bind(m, U, (sh) => {
+    sh.uniforms.uClear = m.clear;
+    vertexPatch(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `uniform float uClear;\n${COMMON}\nvoid main() {`)
+      .replace('#include <dithering_fragment>', `
+  {
+    vec3 gv = normalize(vPw - cameraPosition), gn = normalize(vNw);
+    float gf = pow(1.0 - abs(dot(gv, gn)), 3.0), up = clamp(reflect(gv, gn * -sign(dot(gv, gn))).y, 0.0, 1.0);
+    float gs = vPw.y * 0.16 + (vPw.x + vPw.z) * 0.11, streak = smoothstep(0.86, 0.9, fract(gs)) * (1.0 - smoothstep(0.97, 1.0, fract(gs)));
+    vec3 sky = mix(uSkyH, uSkyZ, up);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, sky, 0.25 + 0.6 * gf);
+    gl_FragColor.a = clamp(uClear + 0.62 * gf + 0.1 * streak * (1.0 - uNight), 0.0, 0.9);
+  }
+  #include <dithering_fragment>`);
   });
 }
 // the light of lamps on what lies under them, added to it: each corner's alpha says how much (roadCut.js). The picture's
