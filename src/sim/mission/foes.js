@@ -1,4 +1,5 @@
 import { RYFTS, ALPHA } from '../../data/ryfts.js';
+import { RULES } from './sim.js';
 
 // THE MINDS OF THE RYFTS. Run by whoever runs the mission (sim.js), against everybody in it: a Ryft picks its own target
 // among all who stand, and changes its mind. What a blow does to you is settled where you are (hazards.js): here it is
@@ -12,9 +13,9 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const _w = { x: 0, z: 0 };
 
 export function makeFoe(S, type, x, z, o = {}) {
-  const alpha = type === 'alpha', T = RYFTS[alpha ? 'stalker' : type], n = S.count(), D = S.diff;
-  // more of you: the great ones have more in them, but far less than twice as much for two (there are more of the small ones instead)
-  const team = T.rank === 'common' ? 1 : T.rank === 'elite' ? 1 + 0.2 * (n - 1) : 1 + 0.55 * (n - 1);
+  const alpha = type === 'alpha', T = RYFTS[alpha ? 'stalker' : type], great = ['miniboss', 'boss'].includes(T.rank), n = S.force(great ? RULES.botGreat : undefined), D = S.diff;
+  // more of you: all of them have more in them, the great ones most, but less than twice as much for two (there are more of the small ones, too)
+  const team = 1 + (RULES.crew[T.rank] ?? RULES.crew.great) * (n - 1);
   const hp = Math.round(T.hp * D.hp * team * (alpha ? ALPHA.hp : 1));
   const f = {
     id: S.nextId++, type: alpha ? 'stalker' : type, T, name: alpha ? ALPHA.name : T.name, alpha, scale: alpha ? ALPHA.scale : 1, dmgK: D.dmg * (alpha ? ALPHA.dmg : 1),
@@ -28,12 +29,12 @@ export function makeFoe(S, type, x, z, o = {}) {
   return f;
 }
 
-// the one it goes for: near, and whoever has hurt it most lately
+// the one it goes for: near, and whoever has hurt it most lately; and you sooner than an AI teammate
 function choose(S, f) {
   let best = null, bs = Infinity;
   for (const p of S.players.values()) {
     if (!S.up(p) || p.inside) continue; // (inside: an AI teammate along in your car)
-    const d = Math.hypot(p.x - f.x, p.z - f.z), s = d - Math.min(14, (f.threat[p.id] || 0) * 0.05) - (f.target === p.id ? 3 : 0);
+    const d = Math.hypot(p.x - f.x, p.z - f.z), s = d - Math.min(14, (f.threat[p.id] || 0) * 0.05) - (f.target === p.id ? 3 : 0) + (p.bot ? RULES.botLure : 0);
     if (s < bs) { bs = s; best = p; }
   }
   // a paper double: the small ones take it for the one who left it there, the great ones only look at it once in a while
@@ -41,6 +42,8 @@ function choose(S, f) {
   for (const k in f.threat) f.threat[k] *= 0.7;
   return best;
 }
+// the great ones strike oftener the more of you there are: one blow is for one of you, and the others would have time to rest
+const haste = (S, f) => (f.T.rank === 'boss' || f.T.rank === 'miniboss' ? 1 + RULES.crew.haste * (S.force() - 1) : 1);
 export const wake = (S, f) => { if (f.awake) return; f.awake = true; for (const g of S.foes.values()) if (g.group != null && g.group === f.group) g.awake = true; };
 const go = (f, st) => { f.st = st; f.t = 0; };
 export function interrupt(S, f) { if (f.st === 'wind' || f.st === 'act') S.emit('nohaz', { f: f.id }); f.atk = null; }
@@ -126,7 +129,7 @@ export function stepFoe(S, f, dt0) {
       if (a.jump) { const q = Math.min(1, f.t / 0.3); f.x += (f.to.x - f.x) * q; f.z += (f.to.z - f.z) * q; f.y = Math.sin(q * Math.PI) * 1.2; }
       // (it goes up, and takes its own with it)
       if (a.kind === 'burst' && f.t > 0.2) { for (const o of S.foes.values()) if (o !== f && o.st !== 'dead' && o.T.rank !== 'boss' && Math.hypot(o.x - f.x, o.z - f.z) < a.r + 0.6) { o.hp -= 70; if (o.hp <= 0) S.kill(o, null); } S.kill(f, null); break; }
-      if (f.t > (a.rush ? a.len / a.rush : a.dur || 0.32)) { f.y = 0; f.atk = null; go(f, 'rest'); f.cd = (T.rank === 'boss' ? 0.9 - f.phase * 0.2 : T.rank === 'miniboss' ? 1.1 : 1.3) + S.R() * 0.7; }
+      if (f.t > (a.rush ? a.len / a.rush : a.dur || 0.32)) { f.y = 0; f.atk = null; go(f, 'rest'); f.cd = ((T.rank === 'boss' ? 0.9 - f.phase * 0.2 : T.rank === 'miniboss' ? 1.1 : 1.3) + S.R() * 0.7) / haste(S, f); }
       break;
     }
     case 'rest': if (P) turn(face, 3); if (f.t > (T.rank === 'common' ? 0.5 : 0.7)) go(f, 'chase'); break;
@@ -145,7 +148,7 @@ const hurt = (S, f, r) => [...S.foes.values()].filter((o) => o !== f && o.st !==
 
 // a blow is wound up: from here on everybody can see it coming
 function windUp(S, f, a, P, d) {
-  go(f, 'wind'); f.atk = a; f.cds[a.id] = (a.cd || 1.5) * (S.diff.press > 1 ? 0.85 : 1);
+  go(f, 'wind'); f.atk = a; f.cds[a.id] = (a.cd || 1.5) * (S.diff.press > 1 ? 0.85 : 1) / haste(S, f);
   if (a.rush || ['line', 'melee', 'lanes', 'beam', 'cross'].includes(a.kind)) f.yaw = Math.atan2(P.x - f.x, P.z - f.z);
   const H = { f: f.id, a: a.id, T: a.wind, dmg: Math.round((a.dmg || 0) * f.dmgK), tell: a.tell }, haz = (o) => S.emit('haz', { ...H, id: S.nextId++, ...o });
   const lay = (x, z, r) => { const q = S.grid.open(x, z) ? { x, z } : S.grid.snap(x, z, 6) || { x, z }; haz({ k: 'circle', x: q.x, z: q.z, r }); return q; };
