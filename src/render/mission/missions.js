@@ -2,7 +2,8 @@ import { busy } from '../../ui/busy.js';
 import { locker } from '../../sim/locker.js';
 import { eden } from '../../sim/eden.js';
 import { MISSION, DIFF } from '../../data/missions.js';
-import { classOf, whoNow } from '../chars/classes.js';
+import { CLASSES, classOf, whoNow } from '../chars/classes.js';
+import { CHARACTERS } from '../chars/roster.js';
 import { mine } from '../../creator/mine.js';
 import { toCode } from '../../creator/recipe.js';
 import { dropLoader } from '../../ui/dropLoader.js';
@@ -22,7 +23,16 @@ export class Missions {
   get active() { return this.state !== 'idle'; }
   get coop() { return !!this.crew?.role; }
   // who you are down there
-  me() { const char = whoNow(); return { name: locker.s.pilot || 'Pilot', char, made: mine.find(char) ? toCode(mine.find(char).recipe) : '', cls: classOf(char).id, wear: [locker.worn('weapon') || '', locker.worn('aura') || ''] }; }
+  me() { const char = whoNow(); return { name: locker.s.pilot || 'Pilot', char, made: mine.find(char) ? toCode(mine.find(char).recipe) : '', cls: classOf(char).id, wear: [locker.worn('weapon') || '', locker.worn('aura') || '', ...['close', 'far'].map((k) => locker.worn(`${k}-${classOf(char).id}`) || '')] }; }
+  // who an AI teammate is: { char, cls } → their card (they carry what you wear for that class)
+  card({ char, cls }) { const d = CHARACTERS.find((c) => c.id === char) || CHARACTERS[0], k = CLASSES.some((c) => c.id === cls) ? cls : classOf(d.id).id; return { name: d.name.split(' ').pop(), char: d.id, made: mine.find(d.id) ? toCode(mine.find(d.id).recipe) : '', cls: k, wear: [locker.worn('weapon') || '', '', ...['close', 'far'].map((w) => locker.worn(`${w}-${k}`) || '')] }; }
+  // the three who go down there with you when you go alone: { char, cls }, or null for an empty place. Yours to pick on the board,
+  // and kept; until then it is two of the city's squad
+  get team() {
+    const L = locker.s.team; if (Array.isArray(L)) return [0, 1, 2].map((i) => (CHARACTERS.some((c) => c.id === L[i]?.char) ? { char: L[i].char, cls: this.card(L[i]).cls } : null));
+    const me = whoNow(), two = CHARACTERS.filter((c) => c.id !== me).slice(0, 2); return [...two.map((c) => ({ char: c.id, cls: classOf(c.id).id })), null];
+  }
+  setTeam(i, v) { const T = this.team; T[i] = v; locker.s.team = T; locker.save(); }
   // from where a skiff can take you: Eden over Earth, or Earth itself
   get possible() { const s = this.app.state; return s.presence === 'earth' && !s.aboard; }
 
@@ -68,7 +78,7 @@ export class Missions {
     const up = dropLoader.show({ ...drop, sub: `Extraction, ${DIFF[this.pick.difficulty].name.toLowerCase()}` });
     try {
       const [map, run, hud] = await Promise.all([M.load(), import('./missionRun.js'), import('../../ui/mission/missionHud.js')]);
-      this.map = map; this.kit = { ...run, ...hud };
+      this.map = map; this.kit = { ...run, ...hud }; this.bodies = run.fetchRyfts(map);
     } catch (e) { console.error(e); return this.fail('The mission could not be loaded'); }
     await up;
     if (this.state !== 'loading') return false;
@@ -85,20 +95,22 @@ export class Missions {
   async build() {
     const app = this.app, M = MISSION[this.pick.mission], me = this.crew?.me || 'p1', guest = this.crew?.role === 'guest', { MissionRun, MissionHud } = this.kit, opts = { map: this.map, mission: M, difficulty: this.pick.difficulty };
     this.building = true;
-    const [{ MissionSim }, { Replica }] = await Promise.all([import('../../sim/mission/sim.js'), import('../../sim/mission/replica.js')]);
+    const [{ MissionSim }, { Replica }] = await Promise.all([import('../../sim/mission/sim.js'), import('../../sim/mission/replica.js'), Promise.race([this.bodies, new Promise((ok) => setTimeout(ok, 9000))])]); // (on a bad line it goes on without the Ryfts' bodies; each is there as soon as it has come)
     this.building = false; if (this.state !== 'loading' || this.run) return;
     this.hudUi ||= new MissionHud(app);
     const S = guest ? new Replica(opts) : new MissionSim({ ...opts, seed: this.seed });
     this.sim = guest ? null : S;
-    if (this.sim) this.sim.addPlayer(me, this.me());
-    this.run = new MissionRun(app, guest ? this.guestLink(S, me) : this.hostLink(S, me), opts, this.hudUi);
+    // (the AI teammates: this machine plays them, if the rules are on it)
+    let team = []; if (this.sim) { const I = this.me(); this.sim.addPlayer(me, this.coop ? I : { ...I, name: this.card(I).name }); /* (alone you are whoever you play) */ team = this.coop ? this.crew.roster.filter((r) => r.bot) : this.team.filter(Boolean).map((t, i) => ({ id: `b${i + 1}`, ...this.card(t) })); for (const r of team) this.sim.addPlayer(r.id, { ...r, bot: true }); }
+    this.run = new MissionRun(app, guest ? this.guestLink(S, me) : Object.assign(this.hostLink(S, me), { team }), opts, this.hudUi);
     this.run.warm();
+    if (this.run.squad) { this.building = true; const R = this.run; await Promise.race([R.squad.ready, new Promise((ok) => setTimeout(ok, 15000))]); if (this.run !== R) return; this.building = false; } // (they step out with you)
     if (this.coop) import('../../net/ticker.js').then(({ ticker }) => { if (this.run) this.stopTick = ticker(50, (dt) => this.unseen(dt)); });
     for (const [id, m] of this.box.splice(0)) this.hear(id, m);
   }
   hostLink(S, me) {
     const link = { S, me, coop: this.coop, local: true, claim: (m) => S.claim(me, m), go: !this.coop, wait: 0, acc: 0 };
-    const names = () => this.crew.roster.filter((r) => !r.host && !this.inside.has(r.id)).map((r) => r.name);
+    const names = () => this.crew.roster.filter((r) => !r.host && !r.bot && !this.inside.has(r.id)).map((r) => r.name);
     link.step = (dt) => {
       this.at = performance.now();
       if (!link.go) { link.wait += dt; const w = names(); if (w.length && link.wait < WAIT_S) this.hudUi.wait(`Waiting for ${w.join(', ')}`); else { link.go = true; this.hudUi.wait(''); } } else S.step(Math.min(0.1, dt));

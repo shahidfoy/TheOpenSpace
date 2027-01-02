@@ -39,7 +39,7 @@ export function createInput(app) {
       else if (e.code === 'KeyR') taps.swap++;
       else if (e.code === 'KeyC') taps.rage++;
       else if ((e.code === 'KeyZ' || e.code === 'KeyX' || e.code === 'KeyV') && !e.ctrlKey && !e.metaKey && fightMode()) arts['ZXV'.indexOf(e.code[3])]++;
-      else if ((e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') && fightMode()) taps.squad = +e.code.slice(5);
+      else if ((e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3' || e.code === 'Digit4') && fightMode()) taps.squad = +e.code.slice(5);
       else if (e.code === 'Tab' && fightMode()) taps.lock++;
       else if (e.code === 'Enter' && (app.mode === 'surface' || app.mode === 'ship')) taps.arena++;
     }
@@ -195,7 +195,7 @@ export function createInput(app) {
     out.arena = taps.arena;
     for (let i = 0; i < 3; i++) { out.arts[i] = arts[i]; arts[i] = 0; }
     out.use = !!keys.KeyG || useBtn;
-    out.squad = taps.squad; // (1-3: switch squad member; the HUD's portraits call EarthWalk.swapTo themselves)
+    out.squad = taps.squad; // (1-4: switch squad member, the fourth only on a mission; the HUD's portraits call EarthWalk.swapTo themselves)
     prevDown = now.down;
     prevArc = now.arc;
     prevDodge = now.dodge;

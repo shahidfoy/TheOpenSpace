@@ -1,0 +1,22 @@
+// The lab for the great ones who are made from our VRoid people (src/render/mission/goddess.js):  ?show=goddess&of=empress
+//   k=<attack id or kind>-W | -A | -B   winding up, striking, at the end of a long strike; also daz, reel, idle (none). Several, with commas: side by side (gap=)
+//   d, y, x, up   how far the camera is, and how high it looks (in its own metres: a face is about 1.7, the whole 1.05), to the side, and how much higher it stands
+//   yaw   which way it is turned      hand=L|R&from=&r=&over=   close on a hand, from that side    v: how fast it goes, ph: its phase, shield=1
+//   ice, flash, mark, gone=0..1       dark=1: a street at night       anim=1: as it moves through wind-up, strike and rest, at time t
+//   design=/scripts/mission-lab/plain.js   a design that is not registered (&file=chronarch: whose body)     measure=1: window.__measured, where things are on its face
+import { makeGoddess } from '../../src/render/mission/goddess.js'; import { ryftClock } from '../../src/render/mission/ryftModels.js'; import { RYFTS } from '../../src/data/ryfts.js';
+export default async ({ S, C, Q, THREE, ticks }) => {
+  const n = (k, d = 0) => +(Q.get(k) ?? d), of = Q.get('of') || 'empress', R = RYFTS[of], hover = R.hover, L = (Q.get('k') || 'idle').split(',').filter(Boolean), gap = n('gap', 2.6); let D = null, i = 0, B = 1;
+  if (Q.get('design')) { const m = await import(/* @vite-ignore */ Q.get('design')); D = typeof m.default === 'function' ? m.default(Q.get('file') || of) : m.default; } if (Q.get('measure')) { D ||= (await import(/* @vite-ignore */ `/src/render/mission/goddess/${of}.js`)).default; D = { ...D, measure: true }; }
+  for (const k of L) {
+    const g = await makeGoddess(of, R.color, D); B = g.big; window.G = g; window.__measured = g.measured; S.add(g.root); g.root.scale.setScalar(B); g.root.position.set((i++ - (L.length - 1) / 2) * gap * B, hover, 0); g.root.rotation.y = n('yaw', 0.3);
+    const [id, ph] = k.split('-'), a = ph && (R.attacks.find((q) => q.id === id) || R.attacks.find((q) => q.kind === id)); if (ph && !a) throw new Error(`${of} has no attack ${id}: ${R.attacks.map((q) => q.id)}`);
+    const s = { t: 1 + i, d: 0, v: n('v'), W: 0, A: 0, p: 0, daz: k === 'daz' ? 1 : 0, reel: k === 'reel' ? 1 : 0, kind: a ? a.kind : '', id: a ? a.id : '', st: a ? (ph === 'W' ? 'wind' : 'act') : 'chase', ph: n('ph'), shield: n('shield') }; let run = 0;
+    ticks.push((dt) => { ryftClock(dt / L.length); s.t += dt; s.d = dt; run += dt;
+      if (a && Q.get('anim')) { const w = a.wind, b = a.dur || 0.32, q = run % (w + b + 1.2); s.W = q < w ? q / w : 0; s.A = q < w ? 0 : q < w + b ? Math.min(1, (q - w) / 0.16) : Math.max(0, 1 - (q - w - b) / 0.5); s.p = q < w ? 0 : Math.min(1, (q - w) / b); } else { s.W = ph === 'W' ? 1 : 0; s.A = ph === 'A' || ph === 'B' ? 1 : 0; s.p = ph === 'B' ? 1 : 0; }
+      g.uniforms.uHeat.value = s.W; g.pose(s, { x: 0, y: 0, z: n('v') * dt / 4, turn: 0, sx: 0, sz: n('v') * 0.03 }); g.uniforms.uGone.value = n('gone'); for (const u of ['Ice', 'Flash', 'Mark']) g.uniforms['u' + u].value = n(u.toLowerCase());
+      const h = Q.get('hand'); if (h) { const b = g.vrm.humanoid.getRawBoneNode((h === 'L' ? 'left' : 'right') + 'MiddleProximal').getWorldPosition(new THREE.Vector3()), a = n('from'), r = n('r', 1.7) * B / 3.72; C.position.set(b.x + Math.sin(a) * r, b.y + n('over', 0.25) * B / 3.72, b.z + Math.cos(a) * r); C.lookAt(b); C.updateMatrixWorld(); } });
+  }
+  if (Q.get('dark')) { S.background = new THREE.Color(0x06070c); S.fog = null; S.traverse((o) => { if (o.isMesh && !/goddess|Face|Body|CLOTH/.test(o.name) && (o.geometry.type === 'PlaneGeometry' || o.geometry.type === 'CircleGeometry')) o.visible = false; }); const put = (w, h, d, x, y, z, color) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color })); m.position.set(x, y, z); S.add(m); }; put(80, 0.1, 80, 0, -0.1, -10, 0x0c0d13); for (let i = 0; i < 10; i++) { const s = i % 2 ? 1 : -1, z = -6 - i * 4; put(8, 14 + (i * 7) % 9, 3.6, s * (9.5 - i * 0.2), 7, z, 0x0a0b12); for (let w = 0; w < 14; w++) if ((w * 7 + i * 3) % 5 < 2) put(0.06, 0.9, 0.7, s * (5.4 - i * 0.2), 1.5 + Math.floor(w / 3) * 2, z + 1.2 - (w % 3) * 1.1, [0x8a6a34, 0x3a5a7a, 0x7a2a3a][w % 3]); } }
+  const y = n('y', 1.05); return { at: new THREE.Vector3(n('x') * B, y * B + hover, 0), from: new THREE.Vector3(n('x') * B, (y + n('up', 0.1)) * B + hover, n('d', 3.6) * B) };
+};

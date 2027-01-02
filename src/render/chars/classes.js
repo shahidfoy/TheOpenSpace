@@ -4,14 +4,18 @@
 //
 //   blade: { name, reach: metres added to every cut, dmg, speed: against the sword's own }
 //   gun:   { name, scope: aimed through a scope, and shots go through a crosshair on the street too }
+//   twin: the sword in the right hand and the pistol in the left, both at once (chars/gunblade.js)
 //   breath: its awakening is Hold Breath and its ultimate Clear The Line (chars/sniperArts.js), not the sword's
+//   fan: its blade is the fan and its gun the charms (chars/mediumKit.js), its ultimate the Paper Shrine (chars/mediumArts.js);
+//          rage: the colour of its awakening, in which every cut heals whoever is near
 //   kit:   what differs from the pistol's numbers (chars/bladeKit.js KIT)
 const KEY = 'openspace_class', CHAR_KEY = 'openspace_char2';
 
 export const CLASSES = [
   {
-    id: 'duelist', name: 'Duelist', arms: 'Sword and pistol', text: 'Quick cuts and quick shots. At home in the middle of a fight.',
+    id: 'duelist', name: 'Duelist', arms: 'Sword and pistol', text: 'Sword in one hand, pistol in the other, and never one without the other. At home in the middle of a fight.',
     role: null, glow: 0x39d8ff,
+    twin: true,
     blade: { name: 'SWORD', reach: 0, dmg: 1, speed: 1 }, gun: { name: 'PISTOL', scope: false }, kit: {},
   },
   {
@@ -20,6 +24,13 @@ export const CLASSES = [
     blade: { name: 'SCYTHE', reach: 0.6, dmg: 1.3, speed: 0.86 }, gun: { name: 'RIFLE', scope: true },
     breath: true,
     kit: { mag: 5, fireT: 0.95, reloadT: 1.9, aimT: 1.5 },
+  },
+  {
+    id: 'medium', name: 'Medium', arms: 'Blade fan and charms', text: 'Heals the team, slows whatever comes near, and leaves paper doubles for them to chase.',
+    role: 'MEDIUM', glow: 0x4dffb0,
+    blade: { name: 'FAN', reach: 0.15, dmg: 0.88, speed: 1.14 }, gun: { name: 'CHARMS', scope: false },
+    fan: true, rage: 0xa6ff5a,
+    kit: { mag: 8, fireT: 0.38, reloadT: 0.9, aimT: 0.8 },
   },
 ];
 // who is a sniper unless told otherwise; everyone else is a duelist

@@ -233,7 +233,7 @@ class AudioEngine {
   // one of ACTS. gap: not again within so many seconds
   play(name, { vol = 1, rate = 1, gap = 0.05 } = {}) {
     const a = ACTS[name];
-    if (!a || !this.ready || this.ctx.state !== 'running') return;
+    if (!a || !this.ready || this.ctx.state !== 'running') return; if (this.dim < 1 && (vol *= this.dim) < 0.02) return; // (dim: what a teammate does, further off: render/mission/squad.js)
     const c = this.ctx, now = c.currentTime;
     if (now - (this.last[name] ?? -9) < gap) return;
     this.last[name] = now;

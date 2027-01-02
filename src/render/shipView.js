@@ -17,6 +17,7 @@ import { SwordFx } from './mech/swordFx.js';
 import { HumanSword } from './chars/katana.js';
 import { Aura } from './chars/aura.js';
 import { CLASSES, classOf, setClass } from './chars/classes.js';
+import { armsKey } from './chars/arsenal.js';
 import { SparBots } from './chars/sparBots.js';
 import { GunView, ADS_FOV } from './chars/gunView.js';
 import { worldOfBoxes } from './chars/bullets.js';
@@ -565,7 +566,7 @@ export class ShipView {
     if (this.sword) { this.sword.flashCb = (col, a) => this.flash(col, a); this.sword.punchCb = (k) => this.punch(k); }
   }
   rearm() {
-    if (!this.char || !this.sword || this.sword.cls === classOf(this.char.def.id)) return;
+    if (!this.char || !this.sword || this.sword.key === armsKey(classOf(this.char.def.id))) return;
     if (this.ctrl) this.ctrl.action = null;
     this.arm(this.char); this.syncButtons();
   }

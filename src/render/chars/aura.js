@@ -13,6 +13,18 @@ const BUILD = {
     return { o: g, up(t, H) { g.position.set(0, H * 1.0, -0.2); hand.rotation.z = -Math.floor(t) * 0.5236 - Math.min(1, (t % 1) * 9) * 0.5236; } };
   },
   crown(c) { const N = 9, g = new THREE.InstancedMesh(new THREE.ConeGeometry(0.02, 0.17, 4).translate(0, 0.085, 0), glow(c, 1.9), N), d = new THREE.Object3D(); return { o: g, up(t, H) { for (let i = 0; i < N; i++) { const a = (i / N) * 6.283 - t * 0.35, h = i % 3 ? 0.7 : 1.25; d.position.set(Math.sin(a) * 0.17, H * 0.97 + Math.sin(t * 2 + i) * 0.012, Math.cos(a) * 0.17); d.rotation.set(Math.cos(a) * 0.3, 0, -Math.sin(a) * 0.3); d.scale.set(1, h, 1); d.updateMatrix(); g.setMatrixAt(i, d.matrix); } g.instanceMatrix.needsUpdate = true; } }; },
+  // a small one of the eight, wound round you from the knee to the shoulder, its head looking where you look
+  coil(c) {
+    const N = 84, g = new THREE.Group(), m = glow(c, 1.25), dark = glow(c, 0.3), body = new THREE.InstancedMesh(new THREE.ConeGeometry(0.038, 0.1, 5).rotateX(Math.PI / 2), m, N), back = new THREE.InstancedMesh(new THREE.ConeGeometry(0.014, 0.05, 4).translate(0, 0.045, 0), dark, N), head = new THREE.Group(), d = new THREE.Object3D(), to = new THREE.Vector3();
+    head.add(new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.15, 5).rotateX(Math.PI / 2).scale(1, 0.7, 1).translate(0, 0, 0.05), m)); for (const s of [1, -1]) { head.add(new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.11, 4).rotateX(-1.2).translate(s * 0.026, 0.045, -0.04), dark)); head.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.012).translate(s * 0.03, 0.022, 0.05), glow(0xffe9a0, 2.6))); } g.add(body, back, head);
+    const at = (k, t, H, o) => { const a = k * 11.5 - t * 0.9, r = 0.4 + 0.07 * Math.sin(k * 9 + t * 1.3); return o.set(Math.sin(a) * r, H * (0.2 + k * 0.62) + 0.03 * Math.sin(k * 14 + t * 2), Math.cos(a) * r); };
+    return { o: g, up(t, H) { for (let i = 0; i < N; i++) { const k = i / N; at(k, t, H, d.position); d.lookAt(at(k + 0.012, t, H, to)); d.scale.setScalar(0.35 + 0.75 * Math.min(1, k * 3.2)); d.updateMatrix(); body.setMatrixAt(i, d.matrix); back.setMatrixAt(i, d.matrix); } body.instanceMatrix.needsUpdate = back.instanceMatrix.needsUpdate = true; at(1, t, H, head.position); head.lookAt(at(1.03, t, H, to)); } };
+  },
+  // three pairs of feathers of light behind the shoulders, opening and closing like a breath
+  wings(c) {
+    const F = 7, N = 6 * F, g = new THREE.Group(), blade = new THREE.ConeGeometry(0.05, 1, 4).scale(1, 1, 0.14).translate(0, 0.5, 0), o = new THREE.InstancedMesh(blade, glow(c, 0.72), N), d = new THREE.Object3D(), tip = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.018), glow(0xffffff, 2), 6); g.add(o, tip);
+    return { o: g, up(t, H) { const q = 0.5 + 0.5 * Math.sin(t * 1.1); let n = 0; for (let w = 0; w < 6; w++) { const s = w % 2 ? 1 : -1, row = w >> 1, base = [1.02, 1.62, 2.3][row], long = [0.6, 0.5, 0.36][row]; for (let i = 0; i < F; i++) { const k = i / (F - 1), a = base - 0.16 + k * (0.42 + 0.16 * q) + 0.03 * Math.sin(t * 2 + i); d.position.set(s * (0.05 + k * 0.03), H * (0.8 - row * 0.05), -0.17 - i * 0.006); d.rotation.set(-0.32 - 0.1 * q, 0, -s * a, 'YXZ'); d.scale.set(1 - k * 0.35, long * (1 - k * 0.52), 1); d.updateMatrix(); o.setMatrixAt(n++, d.matrix); } d.translateY(long * 1.05); d.scale.setScalar(1); d.updateMatrix(); tip.setMatrixAt(w, d.matrix); } o.instanceMatrix.needsUpdate = tip.instanceMatrix.needsUpdate = true; } };
+  },
 };
 function glow(c, k) { return new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k) }); }
 

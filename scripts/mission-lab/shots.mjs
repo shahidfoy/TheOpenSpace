@@ -1,0 +1,4 @@
+// Pictures from the lab: node scripts/mission-lab/shots.mjs <folder> <name> "<query>" [<name> "<query>" …]   (npm run dev must be running; W, H: their size)
+import { chrome } from '../creator-lab/chrome.mjs';
+const [, , out, ...L] = process.argv, url = process.env.URL || 'http://localhost:5173/', c = await chrome({ port: +(process.env.PORT || 9581) }); setTimeout(async () => { console.log('out of time'); await c.close(); process.exit(1); }, 90000);
+try { for (let i = 0; i < L.length; i += 2) { const p = await c.page(`${url}scripts/mission-lab/?${L[i + 1]}`, { w: +(process.env.W || 1400), h: +(process.env.H || 620) }); await p.until('window.__ready', 30000).catch((e) => console.log(String(e).slice(0, 600))); await p.shot(`${out}/${L[i]}.jpg`, 90); if (p.log.length) console.log(L[i], [...new Set(p.log)].slice(0, 4).join('\n').slice(0, 1500)); } } catch (e) { console.log('FAILED', String(e.stack || e).slice(0, 900)); } finally { await c.close(); process.exit(0); }

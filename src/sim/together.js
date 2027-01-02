@@ -26,14 +26,20 @@ export function cleanBody(a) {
   return [typeof a[0] === 'string' && /^[\w-]{1,32}$/.test(a[0]) ? a[0] : 'idle', num(a[1], 0, 600), a[2] == null ? 1 : num(a[2], -4, 4), num(a[3], 0, 2) | 0, ...(more ? [wall ? some(a[4], 7) : null, wall ? some(a[5], 7) : null, some(a[6], 7), num(a[7], -1.6, 1.6), num(a[8], -3.2, 3.2), a[9] ? 1 : 0] : [])];
 }
 // what a weapon put into the air: kind → how many numbers belong to it (the last is a colour)
-const ACT = { c: 16, r: 6, s: 13, b: 8, l: 8 }, ARTS = ['tdash', 'counter', 'slice', 'mark', 'echo', 'slowaim'];
+const ACT = { c: 16, r: 6, s: 13, b: 8, l: 8 }, ARTS = ['tdash', 'counter', 'slice', 'mark', 'echo', 'slowaim', 'mend', 'seal', 'decoy', 'shrine'];
 export function cleanActs(L) {
   const out = []; for (const a of (Array.isArray(L) ? L : []).slice(0, 16)) {
-    if (!Array.isArray(a)) continue; if (a[0] === 'a') { if (ARTS.includes(a[1])) out.push(['a', a[1]]); continue; }
+    if (!Array.isArray(a)) continue; if (a[0] === 'a') { const k = a[a.length - 1], at = a.length === 5 ? a.slice(1, 4) : []; if (ARTS.includes(k) && at.every(Number.isFinite)) out.push(['a', ...at.map((v) => num(v, -60, 60)), k]); continue; } // (a seal is laid somewhere else than where they stand)
     const n = Object.hasOwn(ACT, a[0]) && ACT[a[0]]; if (!n || a.length !== n + 1 || !a.slice(1).every(Number.isFinite)) continue;
     out.push([a[0], ...a.slice(1).map((v, i) => (i === n - 1 ? num(v, 0, 0xffffff) | 0 : num(v, -500, 500)))]);
   }
   return out;
+}
+
+// what somebody is driving on a mission: [kind, model, paint, pitch, roll], or null
+export function cleanRide(v) {
+  if (!Array.isArray(v) || typeof v[0] !== 'string' || !/^[\w-]{1,24}$/.test(v[0])) return null;
+  return [v[0], typeof v[1] === 'string' && /^[\w-]{1,32}$/.test(v[1]) ? v[1] : 0, Number.isInteger(v[2]) ? v[2] & 0xffffff : null, num(v[3], -2, 2), num(v[4], -2, 2)];
 }
 
 // somebody else's message → safe to use, or null

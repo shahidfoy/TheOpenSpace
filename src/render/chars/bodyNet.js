@@ -32,9 +32,9 @@ export class Tap {
     // (the same effects object for everybody; only what goes through this sword is noted)
     S.fx = new Proxy(fx, { get(t, k) { const v = t[k]; if (typeof v !== 'function') return v; let f = made.get(k); if (!f) made.set(k, (f = also[k] ? (...a) => { also[k](...a); return v.apply(t, a); } : v.bind(t))); return f; }, set(t, k, v) { t[k] = v; return true; } });
     const B = S.bullets, fire = B.fire.bind(B), beam = S.beam, set = beam.set.bind(beam), T = S.temporal, tell = T.tell.bind(T);
-    B.fire = (a, b, o = {}) => { if (tap.P && a.distanceTo(tap.P.pos) < 4) /* (yours: a robber's shots fly through here too) */ tap.note('b', [a, b], S.kit.scope ? 1 : 0, hex(o.color ?? 0x39d8ff)); return fire(a, b, o); };
+    B.fire = (a, b, o = {}) => { if (tap.P && a.distanceTo(tap.P.pos) < 4) /* (yours: a robber's shots fly through here too) */ tap.note('b', [a, b], o.gust ? 5 : o.fan ? (o.up ? 4 : 3) : o.charm ? 2 : S.kit.scope ? 1 : 0, hex(o.color ?? 0x39d8ff)); return fire(a, b, o); };
     beam.set = (a, b, w, ...o) => { tap.note('l', [a, b], Math.round(w * 1000), 0); return set(a, b, w, ...o); };
-    T.tell = (k, d = {}) => { if (d.on !== false && !(k === 'counter' && d.f)) tap.note('a', [], k); return tell(k, d); };
+    T.tell = (k, d = {}) => { if (d.on !== false && !(k === 'counter' && d.f)) tap.note('a', d.at ? [d.at] : [], k); return tell(k, d); };
   }
   take() { const L = this.L; if (L.length) this.L = []; return L; }
 }
@@ -48,8 +48,10 @@ export function replay(L, m, fx, ear = null) {
     else if (k === 'r') fx?.ring(at(a, 1, _p), a[4], { life: a[5], color: a[6] });
     else if (k === 's') fx?.sparksAt(at(a, 1, _p), Math.max(0, Math.min(40, a[4])), { speed: a[5], dir: a[6] || a[7] || a[8] ? _u.set(a[6], a[7], a[8]) : null, spread: a[9], life: a[10], width: a[11] / 1000, grav: a[12], color: a[13] });
     else if (!S) continue;
-    else if (k === 'b') { S.bullets.fire(at(a, 1, _p).clone(), at(a, 4, _q).clone(), { kind: 'air', color: a[8], speed: a[7] ? 420 : undefined }); S.gun.userData.fire?.(); S.recoil = 1; S.aimK = Math.max(S.aimK, 0.6); if (vol > 0.02) audio.play(a[7] ? 'rifle' : 'pistol', { vol, gap: 0.05 }); }
+    else if (k === 'b' && a[7] === 2) { S.bullets.fire(at(a, 1, _p).clone(), at(a, 4, _q).clone(), { charm: true, color: a[8], side: Math.random() - 0.5 }); S.gun.userData.fire?.(); S.recoil = 1; S.aimK = Math.max(S.aimK, 0.6); if (vol > 0.02) audio.play('slash', { vol: vol * 0.6, rate: 1.7, gap: 0.05 }); }
+    else if (k === 'b' && a[7] >= 3) { const from = at(a, 1, _p).clone(), to = at(a, 4, _q).clone(); if (S.cls.fan) { if (a[7] === 5) S.blowGust(from, to.sub(from).normalize()); else S.spin(from, to, a[7] === 4); } }
+    else if (k === 'b') { S.bullets.fire(at(a, 1, _p).clone(), at(a, 4, _q).clone(), { kind: 'air', color: a[8], speed: a[7] ? 420 : undefined }); if (S.off) S.off.seen(_v.set(a[4] - a[1], a[5] - a[2], a[6] - a[3])); S.gun.userData.fire?.(); S.recoil = 1; S.aimK = Math.max(S.aimK, 0.6); if (vol > 0.02) audio.play(a[7] ? 'rifle' : 'pistol', { vol, gap: 0.05 }); }
     else if (k === 'l') { S.beam.set(at(a, 1, _p), at(a, 4, _q), Math.min(0.5, Math.abs(a[7]) / 1000), 1, 1); S.beamT = 0.35; }
-    else if (k === 'a') S.temporal.seen(a[1], m);
+    else if (k === 'a') S.temporal.seen(a[a.length - 1], m, a.length > 2 ? at(a, 1, new THREE.Vector3()) : null);
   }
 }

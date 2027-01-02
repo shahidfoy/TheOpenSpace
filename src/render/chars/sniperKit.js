@@ -63,10 +63,11 @@ export function makeRifle(s = 1, glow = 0xff4fa8) {
 // THE SCYTHE, in the katana's frame: +Y up the shaft out of the thumb side of the fist, +X where the edge goes, the origin
 // at the top of the right fist. fold(k): 1 folds it small enough to hang at the hip, the blade along the shaft.
 // userData as the katana's (length, edge, steel), and: tip and root of the blade for the trail, gap between the two hands.
-export function makeScythe(s = 1, glow = 0xff4fa8) {
+// o: what another one of them has different (arsenal.js): len and wide of the blade, its colours, and more on it
+export function makeScythe(s = 1, glow = 0xff4fa8, o = {}) {
   const g = new THREE.Group(), UP = 0.86, DOWN = 0.6;
-  const dark = std(0x17181e, 0.6, 0.45), plate = std(0x8d877b, 0.1, 0.7), wrap = std(0x2a1220, 0, 0.9);
-  const steel = std(0x3a3d48, 0.85, 0.3, { envMapIntensity: 1.4 }), edge = std(0x1a0a12, 0.3, 0.3, { emissive: new THREE.Color(glow), emissiveIntensity: 1.6 });
+  const dark = std(0x17181e, 0.6, 0.45), plate = std(o.metal ?? 0x8d877b, o.metal ? 0.5 : 0.1, o.metal ? 0.45 : 0.7), wrap = std(0x2a1220, 0, 0.9);
+  const steel = std(o.steel ?? 0x3a3d48, 0.85, 0.3, { envMapIntensity: 1.4 }), edge = std(0x1a0a12, 0.3, 0.3, { emissive: new THREE.Color(glow), emissiveIntensity: 1.6 });
   const cyl = (r, y0, y1, n = 10, r2 = r) => new THREE.CylinderGeometry(r2 * s, r * s, (y1 - y0) * s, n).translate(0, (y0 + y1) / 2 * s, 0);
   const put = (to, geos, mat) => { const m = new THREE.Mesh(geos.length > 1 ? mergeGeometries(geos.map((q) => (q.index ? q.toNonIndexed() : q))) : geos[0], mat); m.castShadow = true; to.add(m); return m; };
   const shaft = new THREE.Group(), head = new THREE.Group();
@@ -75,7 +76,7 @@ export function makeScythe(s = 1, glow = 0xff4fa8) {
   put(shaft, [cyl(0.019, 0.02, 0.05), cyl(0.019, -0.24, -0.215), cyl(0.012, -DOWN - 0.05, -DOWN, 10, 0.02)], plate);
   put(shaft, [cyl(0.0148, 0.3, 0.62)], edge);
   // the blade: a crescent out along +X from the head and down to its point. in: its cutting edge, the underside
-  const L = 0.8, N = 26, top = (t) => 0.075 + 0.05 * Math.sin(t * Math.PI * 0.8) - 0.3 * t * t, wide = (t) => 0.17 * (1 - t) ** 0.65 + 0.045 * Math.sin(t * Math.PI);
+  const L = o.len ?? 0.8, N = 26, top = (t) => 0.075 + 0.05 * Math.sin(t * Math.PI * 0.8) - 0.3 * t * t, wide = (t) => 0.17 * (o.wide ?? 1) * (1 - t) ** 0.65 + 0.045 * Math.sin(t * Math.PI);
   const crescent = (a, b, thick) => {
     const sh = new THREE.Shape();
     for (let i = 0; i <= N; i++) { const t = i / N, y = top(t) - wide(t) * a; if (i) sh.lineTo((0.015 + L * t) * s, y * s); else sh.moveTo(0.015 * s, y * s); }
@@ -85,8 +86,9 @@ export function makeScythe(s = 1, glow = 0xff4fa8) {
   put(head, [crescent(0, 0.8, 0.009)], steel); put(head, [crescent(0.78, 1, 0.006)], edge); put(head, [crescent(0.1, 0.28, 0.0125)], plate);
   // the head itself, and a short spike behind it
   put(head, [new THREE.BoxGeometry(0.075 * s, 0.13 * s, 0.036 * s).translate(0, 0.02 * s, 0), new THREE.ConeGeometry(0.03 * s, 0.17 * s, 4).rotateZ(Math.PI / 2).translate(-0.115 * s, 0.045 * s, 0)], dark);
+  o.more?.({ put, head, shaft, edge, steel, plate, dark, crescent, s });
   head.position.y = UP * s;
-  g.add(shaft, head);
+  g.add(shaft, head); g.userData.glow = glow;
   Object.assign(g.userData, {
     length: UP * s, edge, steel: [], gap: 0.3 * s, root: new THREE.Vector3(0.12 * s, (UP + 0.03) * s, 0), tip: new THREE.Vector3((0.015 + L) * s, (UP + top(1)) * s, 0),
     fold(k) {

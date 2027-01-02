@@ -51,7 +51,7 @@ test('how a body is: a clip led by hand keeps its nought, a gun its aim, and non
 });
 
 test('what a weapon does reaches everybody but the one who did it, and only what is known', () => {
-  const ring = ['r', 0, 1, 0, 2.4, 0.5, 0xffffff], bad = [['r', 1], ['z', 1], ['a', 'evil'], ['r', 0, 1, 0, 'x', 1, 1], 'c', ['constructor']]; assert.deepEqual(cleanActs([ring, ['a', 'echo'], ...bad]), [ring, ['a', 'echo']]); assert.deepEqual(cleanActs('x'), []); assert.equal(cleanActs(Array(99).fill(ring)).length, 16);
+  const ring = ['r', 0, 1, 0, 2.4, 0.5, 0xffffff], bad = [['r', 1], ['z', 1], ['a', 'evil'], ['r', 0, 1, 0, 'x', 1, 1], 'c', ['constructor']]; assert.deepEqual(cleanActs([ring, ['a', 'echo'], ...bad]), [ring, ['a', 'echo']]); assert.deepEqual(cleanActs([['a', 1, 0, 99, 'seal'], ['a', 1, 'x', 2, 'seal']]), [['a', 1, 0, 60, 'seal']]); assert.deepEqual(cleanActs('x'), []); assert.equal(cleanActs(Array(99).fill(ring)).length, 16);
   const c = new Crew(), seen = []; c.role = 'host'; c.me = 'p1'; c.roster = [{ id: 'p1' }]; c.on = { act: (id, L) => seen.push([id, L.length]) }; const peer = (id) => { const p = { id, sent: [], send(m) { this.sent.push(m); } }; c.peers.set(id, p); c.roster.push({ id }); return p; }, a = peer('p2'), b = peer('p3');
   c.up(a, { t: 'x', L: [ring] }); assert.deepEqual(seen, [['p2', 1]]); assert.equal(a.sent.length, 0); assert.deepEqual([b.sent[0].t, b.sent[0].id], ['x', 'p2']); c.act([ring]); assert.equal(seen.length, 1); assert.equal(a.sent[0].id, 'p1');
   const g = new Crew(), got = []; g.me = 'p2'; g.roster = [{ id: 'p1' }, { id: 'p2' }]; g.on = { act: (id) => got.push(id) }; for (const id of ['p1', 'p2', 'p9']) g.down({ t: 'x', id, L: [ring] }); assert.deepEqual(got, ['p1']);

@@ -347,6 +347,7 @@ export class StreetFight {
 
   // a blow reaches you. kind: 'yellow' (blockable) or 'red'. Returns what happened
   strike(th, P, sword) {
+    if (th.lured) { const L = sword.temporal.lure; if (L) sword.temporal.sheets.burst(_v.copy(L.pos).setY(L.pos.y + 1.1), 8, { r: 0.3, speed: 3, floor: L.pos.y }); return 'paper'; }
     if (sword.temporal?.catch(th, P)) { this.fx('chrono'); this.graceT = 0.6; return 'counter'; }
     const res = sword.takeHit(th.pos, P);
     const at = _v.copy(P.pos).setY(P.pos.y + 1.1);
@@ -394,10 +395,8 @@ export class StreetFight {
       M.hp = 0; M.down = true;
       const next = W.squad.findIndex((m) => !m.down && m.ch);
       if (next >= 0) {
-        this.hp = 0;
-        W.swapTo(next, this, true);
-        this.fx('stamp', { text: `${M.def.name.toUpperCase()} IS DOWN`, sub: `${W.member.def.name} steps in` });
-        return;
+        this.hp = 0; const did = W.swapTo(next, this, true);
+        if (did || !W.relay) { if (!W.relay) this.fx('stamp', { text: `${M.def.name.toUpperCase()} IS DOWN`, sub: `${W.member.def.name} steps in` }); return; }
       }
     }
     this.knockedOut();
@@ -505,7 +504,7 @@ export class StreetFight {
     // the bench gets its breath back; once the fight's over the ones who went down get up again
     const W = this.view.walk;
     if (P && W?.squad) for (const m of W.squad) {
-      if (m === W.member) { m.hp = this.hp; m.down = false; continue; }
+      if (m === W.member) { m.hp = this.hp; m.down = false; continue; } if (W.relay) continue; // (they are out there: the mission has their health)
       if (m.down && calm) { m.down = false; m.hp = Math.max(m.hp, 30); }
       if (!m.down) m.hp = Math.min(MAX_HP, m.hp + (calm ? 8 : 2.5) * dt);
     }
@@ -580,6 +579,8 @@ export class StreetFight {
   think(th, dt, me, P, sword, car, crew, token) {
     const T = th.T;
     if (th.freezeUntil > (sword?.now ?? 0) && th.state !== 'down') { th.vel.set(0, 0, 0); if (th.laserMesh) th.laserMesh.visible = false; if (th.state === 'wind') { th.state = 'chase'; th.t = 0; th.cd = 0.8; th.glinted = false; } return; } // (stopped in time: chars/temporal.js)
+    // (a medium's paper double: whoever is near it takes it for you)
+    const lure = sword?.temporal?.lure; th.lured = !!lure && !!P && Math.hypot(lure.pos.x - th.pos.x, lure.pos.z - th.pos.z) < lure.a.pull; if (th.lured) me = lure.pos;
     th.t += dt; th.cd -= dt; th.phase += dt * (th.gait > 0.1 ? 4 + th.gait * 4 : 1.5);
     th.flinch = Math.max(0, (th.flinch || 0) - dt);
     const dx = me.x - th.pos.x, dz = me.z - th.pos.z, d = Math.hypot(dx, dz) || 1;

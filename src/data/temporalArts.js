@@ -14,5 +14,10 @@ export const ARTS = {
     { id: 'mark', key: 'X', name: 'TEMPORAL MARK', short: 'MARK', cost: 22, cd: 7, dur: 9, mul: 1.45, range: 120, text: 'Pin a foe to this moment: everything hurts it more, whoever fires.' },
     { id: 'echo', key: 'V', name: 'AFTERIMAGE SHOT', short: 'ECHO', cost: 38, cd: 13, shots: 3, share: 0.7, wait: 0.55, dur: 9, text: 'Leave yourself behind for a moment. It repeats your last shot, and the next two.' },
   ],
+  medium: [
+    { id: 'mend', key: 'Z', name: 'MENDING CIRCLE', short: 'MEND', cost: 34, cd: 10, heal: 34, r: 9, text: 'Life for you and everyone within nine metres.' },
+    { id: 'seal', key: 'X', name: 'STILL SEAL', short: 'SEAL', cost: 24, cd: 8, range: 26, r: 5.5, dur: 6, slow: 0.35, text: 'A seal on the ground where you look. What stands on it moves at a third of its speed.' },
+    { id: 'decoy', key: 'V', name: 'PAPER DOUBLE', short: 'DOUBLE', cost: 30, cd: 12, dur: 5, r: 4.5, pull: 18, dmg: 70, text: 'Leave yourself behind, in paper. They go for it, and then it goes off.' },
+  ],
 };
 export const artsOf = (cls) => ARTS[cls] || ARTS.duelist;

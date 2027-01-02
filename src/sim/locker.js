@@ -4,7 +4,7 @@ import { UNLOCK, MATERIALS, CORE } from '../data/loot.js';
 // (sim/state.js) and Eden's progress (sim/eden.js): nothing in here can touch those. Materials come in from a mission
 // that was got out of; skins, auras and wraps the moment they are found; the temporal core is stepped up at the bench.
 const KEY = 'openspace_locker';
-const fresh = () => ({ v: 1, mats: {}, own: {}, on: {}, core: 0, runs: { won: 0, lost: 0, best: {}, bosses: 0, kills: 0, coop: 0 }, seen: {}, log: [], pilot: '' });
+const fresh = () => ({ v: 1, mats: {}, own: {}, on: {}, core: 0, runs: { won: 0, lost: 0, best: {}, bosses: 0, kills: 0, coop: 0 }, seen: {}, log: [], pilot: '', team: null });
 const listeners = new Set();
 const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { return null; } };
 

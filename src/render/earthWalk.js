@@ -6,7 +6,8 @@ import { StreetParkour, insidePoly } from './osm/streetParkour.js';
 import { SWIFT } from './chars/parkour.js';
 import { HumanSword } from './chars/katana.js';
 import { Aura } from './chars/aura.js';
-import { classOf } from './chars/classes.js';
+import { CLASSES, classOf } from './chars/classes.js';
+import { armsKey } from './chars/arsenal.js';
 import { worldOfStreet } from './chars/sniperKit.js';
 import { GunView } from './chars/gunView.js';
 import { Stances } from './chars/stances.js';
@@ -37,7 +38,8 @@ const CHAR_KEY = 'openspace_char2';
 // THE SQUAD: the character picked in the wardrobe leads, the other two come along. 1 / 2 / 3 (or a portrait)
 // switches who you play, each with their own health; in a fight the one coming in dashes in with an assist strike,
 // and swapping just after a parry makes it a PERFECT ASSIST (slow motion, a heavy blow). A benched member makes
-// the chain strike, and when the one you play goes down the next steps in.
+// the chain strike, and when the one you play goes down the next steps in. On a mission they are all out there at once, and it is
+// the mission's to say who is who (render/mission/squad.js, `relay`).
 export const ROLES = {
   rachael: { role: 'BLADE', col: '#e8343f', dmg: 1, daze: 1, line: 'Stay sharp.', assist: 'Behind you!' },
   remi: { role: 'SWIFT', col: '#36d6c8', dmg: 0.88, daze: 1.4, line: 'Too slow!', assist: 'Tag me in!' },
@@ -75,6 +77,7 @@ export class EarthWalk {
 
   // the squad, the leader (the wardrobe's pick) first
   buildSquad() {
+    if (this.relay) return;
     let id = null;
     try { id = localStorage.getItem(CHAR_KEY); } catch {}
     const lead = CHARACTERS.find((c) => c.id === id) || CHARACTERS[0];
@@ -88,13 +91,15 @@ export class EarthWalk {
   }
   // the class's own word for what they do, and its weight, over the character's
   roleOf(m) {
-    const c = classOf(m.def.id), R = ROLES[m.def.id] || ROLES.rachael;
+    const c = this.clsOf(m), R = ROLES[m.def.id] || ROLES.rachael;
     Object.assign(m, c.role ? { role: c.role, dmg: 1, daze: 1 } : { role: R.role, dmg: R.dmg, daze: R.daze });
   }
+  // (what they fight with: their own, unless a mission's menu said otherwise)
+  clsOf(m) { return (m?.cls && CLASSES.find((c) => c.id === m.cls)) || classOf(m?.def.id); }
   // the class of whoever is out there was changed (the menus): other weapons
   rearm() {
     this.squad?.forEach((m) => this.roleOf(m));
-    if (!this.ch || !this.sword || this.sword.cls === classOf(this.ch.def.id)) return;
+    if (!this.ch || !this.sword || this.sword.key === armsKey(this.clsOf(this.member))) return;
     if (this.ctrl) this.ctrl.action = null;
     this.attach(this.ch);
   }
@@ -133,22 +138,29 @@ export class EarthWalk {
     if (!c.root.parent) this.view.scene.add(c.root);
     this.fx ||= new SwordFx(this.view.scene);
     this.sword?.dispose();
-    this.sword = c.katana ? new HumanSword(c, this.fx, this.view.scene, classOf(c.def.id)) : null;
-    if (this.sword) {
-      this.sword.stance = new Stances(c, this.view); this.sword.gun.visible = this.sword.kit.scope;
+    this.sword = c.katana ? new HumanSword(c, this.fx, this.view.scene, this.clsOf(this.member?.ch === c ? this.member : { def: c.def })) : null;
+    if (this.sword) this.take(this.sword);
+    return c;
+  }
+  // this weapon is yours now: what it does shakes your screen, and your health is what it mends
+  take(S) {
+    this.sword = S;
+    {
+      this.sword.stance ||= new Stances(S.ch, this.view); this.sword.gun.visible = this.sword.kit.scope;
       this.sword.flashCb = (col, a) => this.view.fight?.fx('flash', { col, a });
       this.sword.punchCb = (k) => { this.punch = Math.max(this.punch || 0, k); this.view.fight?.fx('punch', { k }); };
       this.sword.stopCb = (t) => { if (this.view.fight) this.view.fight.hitStop(t); else this.sword.hitstop = Math.max(this.sword.hitstop, t); };
+      this.sword.onHeal = (n) => { this.view.fight?.heal(n); if (!this.relay) for (const m of this.squad || []) if (!m.down && m !== this.member) m.hp = Math.min(100, m.hp + n); }; // (a medium's: for everyone you walk with)
       const ground = worldOfHeight((x, z) => this.view.groundAtXZ(x, z));
       this.sword.world = this.sword.kit.scope ? worldOfStreet(ground, () => this.farCols) : ground;
       this.sword.onFire = () => this.gunView?.fired(); this.sword.onGunHit = (k) => this.gunView?.hit(k);
     }
-    return c;
   }
 
   // switch to squad member i. forced: the one you play went down (no cooldown). Returns true if it happened
   swapTo(i, fight, forced = false) {
     if (this.solo) return false; // (a mission with others: each of you is one)
+    if (this.relay) return this.relay.swapTo(i, fight, forced);
     const P = this.ctrl, m = this.squad?.[i];
     if (!P || !m || i === this.cur || m.down || (!forced && (this.swapCd > 0 || !this.active))) return false;
     if (!m.ch) { busy.during(this.loadMember(m), m.def.name); this.view.fight?.fx('squadwait', { name: m.def.name }); return false; }

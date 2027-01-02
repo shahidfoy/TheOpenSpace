@@ -7,9 +7,9 @@ import { KIT } from '../render/chars/bladeKit.js';
 const DONE_KEY = 'openspace_kit_tutorial';
 // [title, what it does, keyboard keys, touch buttons, task, counter, count]
 const STEPS = [
-  ['ANCESTRAL SWORD', 'Your blade. Keep attacking to chain five slashes; the last one hits hardest.',
+  ['ANCESTRAL SWORD', 'Keep attacking to chain five hits. The pistol in your left hand fires between the cuts, and the last hit is the hardest. Pause after the second or third hit, then go on, for another combo.',
     'Hold <kbd>J</kbd> or <kbd>click</kbd>', 'Hold <kbd>ATTACK</kbd>', 'Land the full five-hit chain on a target', 'finisher', 1],
-  ['HUNTER\'S PISTOL', 'Swap to the pistol for range and aim with the crosshair. Twelve rounds, accurate at any distance; it reloads on its own.',
+  ['HUNTER\'S PISTOL', 'It stays in your left hand, the sword in your right. Swap to it for range and aim with the crosshair. Twelve rounds, accurate at any distance; it reloads on its own.',
     '<kbd>wheel</kbd> / <kbd>R</kbd> swap · <kbd>click</kbd> fire · hold <kbd>right-click</kbd> to aim', '<kbd>SWAP</kbd> then <kbd>ATTACK</kbd>', 'Hit a target with three shots', 'gunHit', 3],
   ['DAYWALKER DASH · SWORD', 'Two charges. With the sword out the dash ends in a cleaving strike that slows whatever it cuts.',
     '<kbd>R</kbd> to the sword · <kbd>E</kbd> dash', '<kbd>SWAP</kbd> to the sword · <kbd>DASH</kbd>', 'Dash through a target with the sword', 'dashSword', 1],
@@ -38,7 +38,21 @@ const SNIPER = {
   ult: ['CLEAR THE LINE', 'The ultimate, charged by dealing damage. Sweep the crosshair over up to six targets to mark them, then confirm: a gun in orbit fires once at each. Dash or block calls it off, and costs nothing.',
     '<kbd>Q</kbd> to mark · <kbd>click</kbd> or <kbd>Q</kbd> to fire', '<kbd>ULT</kbd> to mark · <kbd>ATTACK</kbd> to fire', 'Mark a target and fire'],
 };
-const stepsOf = (kit) => (kit?.cls?.id !== 'sniper' ? STEPS : STEPS.map((s) => { const o = SNIPER[s[5]]; return o ? s.map((x, i) => o[i] ?? x) : s; }));
+// and the medium's
+const MEDIUM = {
+  launch: ['RISING GUST', 'A rising cut that carries you up, and sends a gust of wind ahead that throws enemies into the air.'],
+  finisher: ['BLADE FAN', 'A fan whose every leaf is a blade. Five in a row: the third cut gives you and your team life, and the last throws the fan out and back.', , , 'Land the full five-hit chain on a target'],
+  gunHit: ['CHARMS', 'Swap to the charms and throw three at a time. They find their own way to whoever is ahead, and slow them. Six on one foe go off together.',
+    '<kbd>wheel</kbd> / <kbd>R</kbd> swap · <kbd>click</kbd> throw · hold <kbd>right-click</kbd> to aim', '<kbd>SWAP</kbd> then <kbd>ATTACK</kbd>', 'Hit a target with three charms'],
+  dashSword: ['DASH · FAN', 'With the fan out the dash ends in a cut that slows whatever it passes.', '<kbd>R</kbd> to the fan · <kbd>E</kbd> dash', '<kbd>SWAP</kbd> to the fan · <kbd>DASH</kbd>', 'Dash through a target with the fan'],
+  dashGun: ['DASH · CHARMS', 'With the charms out the dash ends in seven of them at once, and leaves targets wounded.', '<kbd>R</kbd> to the charms · <kbd>E</kbd> dash', '<kbd>SWAP</kbd> to the charms · <kbd>DASH</kbd>', 'Dash with the charms out'],
+  block: ['BLOCK', 'Block with the open fan. It takes most of a blow from the front, and every blow it takes brings your dash back sooner. You can still walk.'],
+  whirlCut: ['SACRED DANCE', 'A fan stance. Every cut gives life to you and whoever fights beside you, and comes sooner than the last, until you are a whirlwind. Drawing the charms ends it.', , , 'Fill the meter until the whirlwind starts'],
+  ult: ['PAPER SHRINE', 'The ultimate, charged by dealing damage. A wall of charms goes up round you. Inside it your team heals, and gets up again if they were down. Whatever came in with you is cut by paper the whole time.',
+    '<kbd>Q</kbd>', '<kbd>ULT</kbd>', 'Raise it with a target inside'],
+};
+const WORDS = { sniper: SNIPER, medium: MEDIUM };
+const stepsOf = (kit) => (!WORDS[kit?.cls?.id] ? STEPS : STEPS.map((s) => { const o = WORDS[kit.cls.id][s[5]]; return o ? s.map((x, i) => o[i] ?? x) : s; }));
 
 export class KitTutorial {
   // again: the button that starts it over, shown once it is done

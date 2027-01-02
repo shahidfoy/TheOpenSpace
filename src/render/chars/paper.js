@@ -197,7 +197,7 @@ export function papersOf(scene) { let p = POOLS.get(scene); if (!p) POOLS.set(sc
 
 let charm = null;
 // a paper charm: cream, a double ink border, a column of brush strokes, a red seal
-function charmTexture() {
+export function charmTexture() {
   return (charm ||= (() => {
     const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d');
     g.fillStyle = '#efe6d0'; g.fillRect(0, 0, 64, 128); g.strokeStyle = '#1a1318'; g.lineWidth = 3; g.strokeRect(4, 4, 56, 120); g.lineWidth = 1; g.strokeRect(8.5, 8.5, 47, 111);

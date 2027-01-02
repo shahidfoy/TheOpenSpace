@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fit } from './parts.js';
 import { ownModel, vehicleModel, VEHICLE_SPECS } from './vehicleModels.js';
 import { paintMat } from '../water/boats.js';
 import { insidePoly } from '../osm/streetParkour.js';
@@ -103,7 +104,7 @@ export class Car {
       if (this.spec.boat && !m.userData.rig) { const pm = (this.boatPaint = paintMat(VEHICLE_SPECS[type]?.color ?? 0xffffff)); m.traverse((o) => { if (o.material?.name === 'boat-paint') o.material = pm; }); }
       this.rig = m.userData.rig || null; // the Blender-kit vehicles: wheels, suspension, switchable lights
       if (this.paint != null && this.rig?.paint) { this.rig.paint.color.setHex(this.paint); this.rig.paintBase = this.rig.paint.color.clone(); } // a car taken from the traffic keeps its colour
-      this.loaded = true;
+      this.loaded = true; this.outfit?.(); // (what you have bolted on to it: parts.js)
       if (this.driver !== undefined) this.rig?.setDriver?.(this.driver);
       if (this.custom) this.applyCustom(this.custom);
       if (m.userData.size && !m.userData.proxy && !this.spec.boat) { this.wid = this.spec.bike ? Math.min(0.9, m.userData.size.x) : Math.min(this.rig ? (m.userData.size.z > 6 ? 2.5 : 1.9) : 2.2, m.userData.size.x); /* (mirrors don't count) */ this.len = m.userData.size.z; }
@@ -273,7 +274,7 @@ export class Car {
         const hit = Math.hypot(this.vel.x, this.vel.z);
         this.pos.x -= this.vel.x * dt; this.pos.z -= this.vel.z * dt;
         this.vel.x *= -0.2; this.vel.z *= -0.2;
-        if (hit > 7) { haptic(hit > 18 ? 'heavy' : 'medium'); this.crash = Math.min(1, hit / 25); this.impact = hit; this.health = Math.max(0, this.health - (hit - 5) / 55); audio.hit(Math.min(1, hit / 22)); }
+        if (hit > 7) { haptic(hit > 18 ? 'heavy' : 'medium'); this.crash = Math.min(1, hit / 25); this.impact = hit; this.health = Math.max(0, this.health - (hit - 5) / 55 * (this.hurt ?? 1)); audio.hit(Math.min(1, hit / 22)); }
       }
     }
     this.collide(env.cols);
@@ -461,7 +462,7 @@ export class Car {
       haptic(hit > 18 ? 'heavy' : 'medium');
       this.crash = Math.min(1, hit / 25);
       this.impact = hit; // the drive reads it (hit-stop, sparks), then clears it
-      this.health = Math.max(0, this.health - (hit - 5) / 55);
+      this.health = Math.max(0, this.health - (hit - 5) / 55 * (this.hurt ?? 1));
       audio.hit(Math.min(1, hit / 22));
     }
   }
@@ -674,7 +675,7 @@ export class EarthDrive {
     const r = lane ? null : this.view.osm.nearestRoad(x, z, 300, 2.4, false, zoned ? (q) => q.cls === 'motorway' : null);
     const car = new Car(type, ownModel(type));
     const cu = locker.wrap(this.view.app.state.earth?.custom?.[type]); // your garage's paint and underglow
-    if (cu) car.applyCustom(cu);
+    if (cu) car.applyCustom(cu); fit(car);
     this.view.scene.add(car.group);
     const hint = r ? this.view.osm.roadHeightAt(r) : undefined; // on a bridge: its deck, not the street below
     const ground = (a, b) => this.view.standAtXZ(a, b, hint);

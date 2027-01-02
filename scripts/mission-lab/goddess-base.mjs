@@ -1,0 +1,33 @@
+// THE BODIES OF THE GREAT ONES who are made from our own VRoid people (src/render/mission/goddess.js puts the rest on them): built with the
+// character creator out of VRoid's free samples, as the game's other made people are, then packed small into public/ryfts/<type>.vrm.
+//   node scripts/mission-lab/goddess-base.mjs <type> [other.vrm]   (npm run dev must be running; the packing needs Blender, as scripts/slim-vrm.mjs does)
+// WHO, for each: a recipe of the creator's (src/creator/recipe.js), and
+//   keepHair: true: its own hair stays. below: everything under this height (metres, she stands 1.5 or so, he 1.7) is left out, as her robes hide it. 0: keep the legs
+import fs from 'node:fs'; import sharp from 'sharp'; import { execFileSync } from 'node:child_process'; import { chrome } from '../creator-lab/chrome.mjs';
+const WHO = {
+  empress: { below: 1, male: false, cup: 'A', hips: 2, butt: 1, skin: null, hair: 'long', hue: { mid: '#f6ecf2', tip: '#f79ac0' }, eyes: '#d89a2a', top: 'Rash top', bottom: 'Plain fitted shorts', coat: null, shoes: 'Barefoot', dye: { top: { col: '#e8e4ea', alt: '#e8e4ea' }, bottom: { col: '#a01828', alt: '#a01828' } } },
+  // (two women, plain ones to begin from: change them as you like)
+  riftborn: { below: 1, male: false, cup: 'A', hips: 2, butt: 1, skin: null, hair: 'long', hue: { mid: '#e8e4f2', tip: '#ff3d8a' }, eyes: '#e03a80', top: 'Rash top', bottom: 'Plain fitted shorts', coat: null, shoes: 'Barefoot', dye: { top: { col: '#e8e4ea', alt: '#e8e4ea' }, bottom: { col: '#a01828', alt: '#a01828' } } },
+  seraph: { below: 1, male: false, cup: 'A', hips: 2, butt: 1, skin: null, hair: 'long', hue: { mid: '#fbf4e4', tip: '#fff0b0' }, eyes: '#d89a2a', top: 'Rash top', bottom: 'Plain fitted shorts', coat: null, shoes: 'Barefoot', dye: { top: { col: '#e8e4ea', alt: '#e8e4ea' }, bottom: { col: '#a01828', alt: '#a01828' } } },
+  // (a man, tall, and his own hair left off. A plain one to begin from: change him as you like)
+  chronarch: { below: 1.16, male: true, hips: 2, butt: 1, skin: null, hair: 'long', hue: { mid: '#f2eee6', tip: '#d8b060' }, eyes: '#d89a2a', top: 'Rash top', bottom: 'Plain fitted shorts', coat: null, shoes: 'Barefoot', dye: { top: { col: '#e8e4ea', alt: '#e8e4ea' }, bottom: { col: '#a01828', alt: '#a01828' } } },
+};
+const TYPE = process.argv[2], { below = 1, keepHair = false, ...ONE } = WHO[TYPE] || {}, OUT = process.argv[3] || `public/ryfts/${TYPE}.vrm`; if (!WHO[TYPE]) { console.log('who? one of', Object.keys(WHO).join(', ')); process.exit(1); } const c = await chrome({ port: +(process.env.PORT || 9612) });
+try {
+  const p = await c.page('http://localhost:5173/scripts/crowd-lab/blank.html', { w: 200, h: 200 }); await p.until('document.title==="blank"');
+  const b = await p.run(`(async () => { const { build } = await import('/src/creator/build.js'), { bytes } = await build(${JSON.stringify(ONE)}, { size: 1024 }), f = new FileReader(); f.readAsDataURL(new Blob([bytes])); await new Promise((k) => { f.onload = k; }); return f.result.split(',')[1]; })()`);
+  fs.writeFileSync(OUT, bare(Buffer.from(b, 'base64'))); execFileSync('node', ['scripts/slim-vrm.mjs', '--webp', '--max=1024', OUT], { stdio: 'inherit' }); fs.writeFileSync(OUT, await small(fs.readFileSync(OUT))); console.log(OUT, (fs.statSync(OUT).size / 1e6).toFixed(2), 'MB');
+} catch (e) { console.log('FAILED', String(e.stack || e).slice(0, 900)); process.exitCode = 1; } finally { await c.close(); }
+
+// what is never seen of her is left out: her own hair (the design gives her longer), her legs, all of the shorts, and the top below her sash
+function bare(buf) {
+  const n = buf.readUInt32LE(12), J = JSON.parse(buf.subarray(20, 20 + n)), at = 28 + n, V = (i) => { const a = J.accessors[i], v = J.bufferViews[a.bufferView], o = at + (v.byteOffset || 0) + (a.byteOffset || 0), T = { 5121: Uint8Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }[a.componentType], k = { SCALAR: 1, VEC3: 3, VEC4: 4 }[a.type]; if (v.byteStride && v.byteStride !== k * T.BYTES_PER_ELEMENT) throw new Error('woven'); return { a, k, o, T, get: (q) => (T === Float32Array ? buf.readFloatLE(o + q * 4) : T === Uint32Array ? buf.readUInt32LE(o + q * 4) : T === Uint16Array ? buf.readUInt16LE(o + q * 2) : buf[o + q]) }; };
+  let cut = 0, all = 0; for (const m of J.meshes) for (const p of m.primitives) { if (!/SKIN|CLOTH|HAIR/i.test(J.materials[p.material].name) || /Face/.test(J.materials[p.material].name)) continue; const ix = J.accessors[p.indices]; if (ix.bufferView === undefined || J.accessors[p.attributes.POSITION].bufferView === undefined) continue; const P = V(p.attributes.POSITION), I = V(p.indices), keep = []; for (let i = 0; i < I.a.count; i += 3) { const t = [I.get(i), I.get(i + 1), I.get(i + 2)]; all++; if (!keepHair && /Hair/i.test(J.materials[p.material].name) || below && /SwimBottom/i.test(J.materials[p.material].name) || t.every((q) => P.get(q * 3 + 1) < below)) cut++; else keep.push(...t); } keep.forEach((q, i) => (I.T === Uint32Array ? buf.writeUInt32LE(q, I.o + i * 4) : buf.writeUInt16LE(q, I.o + i * 2))); I.a.count = keep.length; }
+  console.log('hidden', cut, 'of', all); let s = Buffer.from(JSON.stringify(J)); if (s.length > n) throw new Error('longer'); s = Buffer.concat([s, Buffer.alloc(n - s.length, 32)]); s.copy(buf, 20); return buf;
+}
+// her pictures, no larger than they are seen, and that of the hair she no longer has next to nothing (the creator's are WebP already, which slim-vrm leaves as they are)
+async function small(buf) {
+  const n = buf.readUInt32LE(12), J = JSON.parse(buf.subarray(20, 20 + n)), at = 28 + n, D = J.bufferViews.map((v) => buf.subarray(at + (v.byteOffset || 0), at + (v.byteOffset || 0) + v.byteLength)), pad = (b, c) => (b.length % 4 ? Buffer.concat([b, Buffer.alloc(4 - b.length % 4, c)]) : b);
+  for (const m of J.images) { if (m.bufferView === undefined) continue; const { width, height } = await sharp(D[m.bufferView]).metadata(), top = !keepHair && (/hair/i.test(m.name || '') || width > 2048) ? 16 : 1024; if (Math.max(width, height) > top) { D[m.bufferView] = await sharp(D[m.bufferView]).resize(top, top, { fit: 'inside' }).webp({ quality: 88 }).toBuffer(); console.log(m.name, width, 'to', top); } }
+  let o = 0; const B = D.map((d, i) => { const v = J.bufferViews[i], p = pad(d, 0); v.byteOffset = o; v.byteLength = d.length; o += p.length; return p; }); J.buffers[0].byteLength = o; const s = pad(Buffer.from(JSON.stringify(J)), 32), h = Buffer.alloc(20), k = Buffer.alloc(8); h.write('glTF', 0); h.writeUInt32LE(2, 4); h.writeUInt32LE(28 + s.length + o, 8); h.writeUInt32LE(s.length, 12); h.writeUInt32LE(0x4e4f534a, 16); k.writeUInt32LE(o, 0); k.writeUInt32LE(0x004e4942, 4); return Buffer.concat([h, s, k, ...B]);
+}

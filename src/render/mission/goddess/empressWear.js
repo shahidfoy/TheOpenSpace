@@ -1,0 +1,112 @@
+import * as THREE from 'three';
+import { Trail, ribbon, uvOf } from './cloth.js';
+import { at, claws, clawsAt, collar, cuffAt, cuffs, grid, knot, plate, sash, shades, skull, stage, tris, tube } from './parts.js';
+import { hair, hems, skirt, sleeves } from './drape.js';
+import { AT } from './empressCloth.js';
+
+// EVERYTHING THE PAPER EMPRESS HAS ON (empress.js). What is stiff: the headdress, the black sun behind her head, the sash, a crow's wings of folded
+// paper, the fans, the claws, the cranes; and what hangs: her hair, three robes, the sleeves, two lengths of silk, a chain of paper charms.
+const { sin, cos, PI, min, max, abs, hypot } = Math, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), mix = (a, b, k) => a + (b - a) * k, sm = (a, b, x) => { const t = min(1, max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const GOLD = 0xc8923a, IVORY = 0xe2d3bd, INK = 0x0d080b, BLOOD = 0x6e0713, RED = 0xb80c1c, EMBER = 0xff2a1c, SK = skull(0.86);
+const _m = new THREE.Matrix4(), _a = V(), _b = V(), _c = V(), _d = V(), _f = V(), _q = new THREE.Quaternion(), _r = new THREE.Quaternion(), _e = new THREE.Euler();
+
+function crown(K) {
+  const band = (a, up, off = 0.014) => { const th = 0.86 + 0.3 * abs(sin(a)) - up / 0.09, p = SK.on(th, a, off); return p; };
+  // a thread of gold round her brow, down to a point between, and a jewel there
+  for (const [lift, w, col, kind, off] of [[0, 0.0014, GOLD, 3, 0.0152], [0.0058, 0.0042, INK, 3, 0.0142], [0.0112, 0.001, GOLD, 3, 0.0152]]) K.add(grid(33, 3, (u, v) => { const a = (u - 0.5) * 2.5, p = band(a, lift - 0.02 * (1 - min(1, abs(a) / 0.5)) ** 1.6 + (0.5 - v) * w * 2, off + (v === 0.5 ? 0.002 : 0)); return p; }), 'head', { color: col, kind });
+  const f = band(0, -0.021, 0.018); K.add(new THREE.OctahedronGeometry(0.0062, 0), 'head', { color: RED, kind: 4, m: at(f[0], f[1] - 0.006, f[2], -0.2, 0, 0, V(0.75, 1.9, 0.6)) });
+  // blades standing on it, black and edged with gold, the middle one tall as her face
+  const blade = (h, w) => [[-w * 0.3, 0], [-w, h * 0.16, -w * 0.8, h * 0.36], [-w * 0.42, h * 0.7, 0, h], [w * 0.42, h * 0.7, w * 0.8, h * 0.36], [w, h * 0.16, w * 0.3, 0]];
+  for (const [a, h, w, lean] of [[0, 0.215, 0.0135, 0], [-0.3, 0.13, 0.0085, 0.2], [0.3, 0.13, 0.0085, -0.2], [-0.58, 0.088, 0.0068, 0.36], [0.58, 0.088, 0.0068, -0.36]]) { const p = band(a, 0.018), M = at(p[0], p[1], p[2], -0.34, a * 0.8, lean); K.add(plate(blade(h, w), 0.0016, 0.0009), 'head', { color: GOLD, kind: 3, m: M }); K.add(plate(blade(h * 0.84, w * 0.68), 0.0016, 0.0006), 'head', { color: a ? INK : BLOOD, kind: 3, m: M.clone().multiply(at(0, h * 0.05, 0.0022)) }); if (!a) K.add(new THREE.OctahedronGeometry(0.0072, 0), 'head', { color: EMBER, kind: 4, m: M.clone().multiply(at(0, h * 0.3, 0.0045, 0, 0, 0, V(0.72, 2.3, 0.6))) }); }
+  // two horns: long hairpins of black lacquer that sweep out, and up, and in again
+  for (const s of [-1, 1]) { const big = s < 0 ? 1.1 : 0.96, P = [[0.05, 0.138, 0.02], [0.098, 0.168, 0.012], [0.152, 0.24, -0.008], [0.166, 0.345, -0.034], [0.128, 0.452, -0.05], [0.078, 0.53, -0.046]].map(([x, y, z]) => [s * (0.05 + (x - 0.05) * big), 0.138 + (y - 0.138) * big, z]), r = (t) => 0.0098 * (1 - t) ** 0.75 * (0.75 + 0.5 * sin(min(1, t * 2.4) * PI * 0.5)) + 0.0003; K.add(tube(P, r, 26, 7), 'head', { color: INK, kind: 3 });
+    const c = new THREE.CatmullRomCurve3(P.map((p) => V(...p))); K.add(tube([0.66, 0.74, 0.82, 0.9, 1].map((t) => c.getPointAt(t).toArray()), (t) => r(0.66 + t * 0.34) * 1.16 + 0.0002, 10, 6), 'head', { color: GOLD, kind: 3 }); for (const t of [0.06, 0.1, 0.3, 0.33, 0.36]) { const q = c.getPointAt(t), d = c.getTangentAt(t); K.add(new THREE.TorusGeometry(r(t) * 1.06, 0.0015, 5, 12), 'head', { color: GOLD, kind: 3, m: new THREE.Matrix4().compose(q, new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), d), V(1, 1, 1)) }); }
+    // chains of gold from each, and what is at the end of them
+    const k = s > 0 ? 'L' : 'R'; [[0.2, 0.17], [0.34, 0.25], [0.5, 0.15]].forEach(([t, len], j) => { const q = c.getPointAt(t), n = Math.round(len / 0.0105), b = `drop${k}${j}`; K.bone(b, 'head', q.x, q.y - 0.006, q.z); for (let i = 0; i < n; i++) K.add(new THREE.OctahedronGeometry(0.0021, 0), b, { color: GOLD, kind: 3, fine: 0.38, m: at(0, -i * 0.0105 - 0.004, 0, 0, i % 2 ? 0.8 : 0, 0, V(0.7, 2.3, 0.7)) }); K.add(new THREE.OctahedronGeometry(0.0062, 0), b, { color: j === 1 ? EMBER : GOLD, kind: j === 1 ? 4 : 3, m: at(0, -len - 0.014, 0, 0, 0, 0, V(0.62, 2.6, 0.62)) }); }); }
+  // on one side only, a spider lily: the flower that grows where the dead are
+  for (const [o, sz, turn] of [[SK.on(1.02, -1.2, 0.028), 1, 0], [SK.on(1.32, -1.5, 0.026), 0.66, 0.5]]) { const M = at(o[0], o[1], o[2], -0.1, -1.05, 0.3, sz); for (let i = 0; i < 7; i++) { const A = M.clone().multiply(at(0, 0, 0, 0, 0, i * PI * 2 / 7 + turn)), rib = grid(3, 9, (u, v) => { const q = 1 - v, w = 0.0052 * sin(min(1, q * 0.96 + 0.05) * PI) ** 0.7, a = q * 2.5; return [(u - 0.5) * 2 * w, 0.004 + 0.034 * sin(a * 0.72) + 0.004 * q, 0.03 * (1 - cos(a * 0.95)) * (q < 0.5 ? 0.5 : 0.5 - (q - 0.5) * 1.1) + (u === 0.5 ? -0.0015 : 0)]; }); K.add(rib, 'head', { color: shades(0xe01020, 0x5c0410, (p) => 0.2 + 0.5 * abs(sin(p.y * 90))), kind: 6, fine: 0.3, m: A });
+    K.add(tube([[0, 0.003, 0], [0, 0.022, 0.022], [0, 0.05, 0.034], [0, 0.07, 0.022]], (t) => 0.0007 * (1 - t * 0.5), 6, 3), 'head', { color: 0xd01222, kind: 3, fine: 0.4, m: A.clone().multiply(at(0, 0, 0, 0, 0, 0.3)) }); K.add(new THREE.OctahedronGeometry(0.002, 0), 'head', { color: GOLD, kind: 3, fine: 0.38, m: A.clone().multiply(at(0, 0, 0, 0, 0, 0.3)).multiply(at(0, 0.071, 0.021, 0, 0, 0, V(0.8, 1.8, 0.8))) }); } }
+}
+// the black sun: a dark ring, fire along its edge, and needles of light
+function halo(K) {
+  const ring = (r, t, b, col, kind, n = 84) => K.add(new THREE.TorusGeometry(r, t, 4, n), b, { color: col, kind, fine: 0.3 }), disc = new THREE.RingGeometry(0.298, 0.34, 72, 1);
+  K.add(disc, 'halo', { color: 0x080305, kind: 3 }); ring(0.343, 0.0034, 'halo', EMBER, 4); ring(0.297, 0.0014, 'halo', GOLD, 3); ring(0.362, 0.0014, 'rays', GOLD, 3);
+  for (let i = 0; i < 72; i++) { const a = (i / 72) * PI * 2, up = 0.5 + 0.5 * cos(a), l = (i % 6 === 0 ? 0.25 : i % 3 === 0 ? 0.15 : i % 2 ? 0.05 : 0.085) * (0.62 + 0.75 * up); K.add(new THREE.ConeGeometry(i % 6 ? 0.0036 : 0.0062, l, 4).scale(1, 1, 0.5), 'rays', { color: i % 6 === 0 ? GOLD : i % 3 === 0 ? 0x2a0c10 : GOLD, kind: 3, flat: true, fine: 0.3, m: at(0, 0, 0, 0, 0, -a).multiply(at(0, 0.364 + l / 2, 0)) }); }
+}
+// a crow's wings, of paper folded into blades: black before, blood behind, and gold where they are cut
+function wings(K) {
+  const L = [[0, 0.01, 0], [0.18, 0.034, 0.01], [0.5, 0.045, 0.018], [0.8, 0.032, 0.012], [1, 0, -0.01]], sweep = (y) => 0.16 * y * y, feather = (w, z, s) => { const T = [], e = (i, q) => [q * (L[i][1] + (i < 4 ? w : 0)) + s * sweep(L[i][0]), L[i][0], z - L[i][2] * 0.4], m = (i) => [s * sweep(L[i][0]), L[i][0], z + L[i][2]]; for (let i = 0; i < 4; i++) for (const q of [1, -1]) { const a = m(i), b = m(i + 1), c = e(i, q), d = e(i + 1, q); if (q > 0) T.push([a, c, d], [a, d, b]); else T.push([a, d, c], [a, b, d]); } return T; }; // (w: how much wider than the blade: what lies under it shows as an edge)
+  for (const [k, s] of [['L', 1], ['R', -1]]) { K.bone(`wing${k}`, 'chest', s * 0.04, -0.02, -0.12); K.bone(`low${k}`, 'chest', s * 0.04, -0.09, -0.11);
+    const put = (row, i, n, a, l, w) => { const q = `f${row}${k}${i}`, b = K.bone(q, `${row ? 'low' : 'wing'}${k}`, s * 0.02 * i / n, -0.012 * i, -0.007 * i - row * 0.012); b.userData.a = -s * a; b.userData.k = i / n; const M = at(0, 0.03, 0, 0, 0, 0, V(1, l, 1)), dark = i % 2; K.add(tris(...feather(w + 0.0034, -0.0035, s)), q, { color: shades(0x6a431a, 0xd9a248, (p) => p.y / l), kind: 3, flat: true, fine: 0.25, m: M.clone().scale(V(1, 1.012, 1)) }); K.add(tris(...feather(w, 0, s)), q, { color: shades(INK, dark ? 0x2a070d : 0x12090f, (p) => (p.y / l - 0.3) * 1.3), kind: 6, flat: true, fine: 0.4, m: M }); K.add(tris(...feather(w + 0.0005, 0.005, s).map(([x, y, z]) => [x, z, y])), q, { color: shades(0x3c0510, RED, (p) => p.y / l), kind: 6, flat: true, fine: 0.4, m: M.clone().multiply(at(0, 0, -0.011)) }); };
+    // (and the same blades, small, lying over each shoulder)
+    for (let i = 0; i < 6; i++) { const M = at(s * (0.055 + 0.008 * i), 0.085 - 0.006 * i, -0.062 + 0.024 * i, 0.12 - i * 0.05, 0, -s * (1.68 + 0.1 * abs(i - 2.5) + 0.04 * i), V(0.78, 0.235 - 0.022 * abs(i - 2), 0.8)); K.add(tris(...feather(0.003, -0.0035, s)), 'chest', { color: shades(0x6a431a, 0xd9a248, (p) => hypot(p.x, 0) * 4 - 0.2), kind: 3, flat: true, fine: 0.25, m: M.clone().scale(V(1, 1.02, 1)) }); K.add(tris(...feather(0, 0, s)), 'chest', { color: shades(INK, 0x3a0610, (p) => abs(p.x) * 5 - 0.4), kind: 6, flat: true, fine: 0.4, m: M }); }
+    for (let i = 0; i < 9; i++) put(0, i, 8, 0.2 + i * 0.2, 1.2 - 0.075 * i + 0.05 * sin(i * 2.1), 0); for (let i = 0; i < 6; i++) put(1, i, 5, 2.0 + i * 0.16, 0.78 - 0.06 * i, -0.004); }
+}
+function fans(K) {
+  const n = 12; for (const k of ['L', 'R']) { K.bone(`fan${k}`); for (let i = 0; i < n; i++) { const q = `b${k}${i}`, b = K.bone(q, `fan${k}`, 0, 0, i * 0.0012); b.userData.u = i / (n - 1) - 0.5; const r0 = 0.108, r1 = 0.33, w = 0.092, P = (r, e, z) => [sin(e * w) * r, cos(e * w) * r, z], A = P(r0, -1, 0), B = P(r0, 0, 0.005), D = P(r0, 1, 0), E = P(r1, -1, 0), F = P(r1, 0, 0.009), G = P(r1, 1, 0), rim = [-1, 0, 1].map((e) => P(r1 + 0.0095, e, e ? 0 : 0.008)), rin = [-1, 0, 1].map((e) => P(r1 - 0.002, e, e ? 0.0008 : 0.0098));
+    K.add(tris([A, B, F], [A, F, E], [B, D, G], [B, G, F]), q, { kind: 6, flat: true, fine: 0.25, of: 'fan', map: (p) => [(i + 0.5 + Math.atan2(p.x, p.y) / w * 0.5) / n, 1 - (hypot(p.x, p.y) - r0) / (r1 - r0)] }); K.add(tris([rin[0], rin[1], rim[1]], [rin[0], rim[1], rim[0]], [rin[1], rin[2], rim[2]], [rin[1], rim[2], rim[1]]), q, { color: 0xe2b25c, kind: 3, fine: 0.38 }); // (its edge: one thin line of gold, sharp)
+      const guard = i === 0 || i === n - 1; K.add(plate(guard ? [[-0.0055, -0.014], [0.0055, -0.014], [0.0065, 0.05], [0.003, r1], [-0.003, r1], [-0.0065, 0.05]] : [[-0.002, -0.01], [0.002, -0.01], [0.002, r1 - 0.01], [-0.002, r1 - 0.01]], guard ? 0.0028 : 0.0012, 0.0004), q, { color: guard ? 0x1c0c10 : GOLD, kind: 3, fine: 0.3, m: at(0, 0, i === 0 ? -0.004 : guard ? 0.011 : -0.002) }); } K.add(new THREE.CylinderGeometry(0.0042, 0.0042, 0.026, 8).rotateX(PI / 2), `fan${k}`, { color: GOLD, kind: 3, m: at(0, 0, 0.0065) }); K.bone(`tassel${k}`, `fan${k}`, 0, -0.012, 0.006); K.add(new THREE.CylinderGeometry(0.0011, 0.0011, 0.12, 4), `tassel${k}`, { color: GOLD, kind: 3, fine: 0.38, m: at(0, -0.06, 0) }); K.add(new THREE.ConeGeometry(0.0075, 0.12, 6), `tassel${k}`, { color: RED, m: at(0, -0.17, 0) }); K.add(new THREE.OctahedronGeometry(0.006, 0), `tassel${k}`, { color: GOLD, kind: 3, m: at(0, -0.112, 0) }); }
+}
+// a shut fan put away in her sash, one for each hand: there only while that hand is empty
+function tucked(K, R) { for (const [k, s] of [['L', 1], ['R', -1]]) { K.bone(`tuck${k}`, 'waist', s * 0.075, 0.03, R.round(R.waist.y + 0.03).z + R.round(R.waist.y + 0.03).c - R.waist.z + 0.004); const M = at(0, 0, 0, 0.06, s * 0.5, -s * 0.34); K.add(plate([[-0.007, -0.09], [0.007, -0.09], [0.0105, 0.17], [-0.0105, 0.17]], 0.015, 0.001), `tuck${k}`, { color: 0x14090c, kind: 3, m: M }); K.add(plate([[-0.011, 0.165], [0.011, 0.165], [0.011, 0.174], [-0.011, 0.174]], 0.016, 0.001), `tuck${k}`, { color: 0xe2b25c, kind: 3, m: M }); K.add(plate([[-0.0025, 0.1], [0.0025, 0.1], [0.0025, 0.162], [-0.0025, 0.162]], 0.018, 0.0006), `tuck${k}`, { color: GOLD, kind: 3, fine: 0.3, m: M }); } }
+// a crane as it is folded: the body a boat, neck and tail two slim points, the head bent down, the wings each of two creases
+function cranes(K) {
+  K.bone('sky', null, 0, 1.05, 0); for (let i = 0; i < 8; i++) { const q = `crane${i}`, red = i % 3 === 1, A = red ? 0x8c0a16 : INK, B = red ? 0xe02030 : 0x54101a, s = 0.13; K.bone(`${q}o`, 'sky'); K.bone(q, `${q}o`); const M = at(0, 0, 0, 0, 0, 0, s), two = (...L) => L.flatMap(([a, b, c]) => [[a, b, c], [[-a[0], a[1], a[2]], [-c[0], c[1], c[2]], [-b[0], b[1], b[2]]]]);
+    K.add(tris(...two([[0, 0.16, 0], [0.16, 0, 0.1], [0, -0.1, 0.16]], [[0, 0.16, 0], [0.16, 0, -0.1], [0.16, 0, 0.1]], [[0, 0.16, 0], [0, -0.1, -0.16], [0.16, 0, -0.1]], [[0.16, 0, 0.1], [0.16, 0, -0.1], [0, -0.1, 0]], [[0.16, 0, 0.1], [0, -0.1, 0], [0, -0.1, 0.16]], [[0.16, 0, -0.1], [0, -0.1, -0.16], [0, -0.1, 0]],
+      [[0, 0.02, 0.14], [0.05, -0.04, 0.13], [0, 0.56, 0.5]], [[0, -0.09, 0.15], [0, 0.56, 0.5], [0.05, -0.04, 0.13]], [[0, 0.02, -0.14], [0, 0.5, -0.66], [0.05, -0.04, -0.13]], [[0, -0.09, -0.15], [0.05, -0.04, -0.13], [0, 0.5, -0.66]], [[0, 0.58, 0.47], [0.028, 0.5, 0.49], [0, 0.44, 0.7]], [[0, 0.5, 0.48], [0, 0.44, 0.7], [0.028, 0.5, 0.49]])), q, { color: shades(A, B, (p) => abs(p.z) / s * 1.1), kind: 6, flat: true, m: M });
+    for (const [k, d] of [['L', 1], ['R', -1]]) { K.bone(`${q}${k}`, q, d * 0.02, 0.005, 0); const W = [[[0, 0.02, 0.2], [0.42, 0.06, 0.13], [0.4, 0.1, -0.04]], [[0, 0.02, 0.2], [0.4, 0.1, -0.04], [0, 0.06, -0.02]], [[0, 0.06, -0.02], [0.4, 0.1, -0.04], [0, 0.02, -0.24]], [[0.42, 0.06, 0.13], [0.98, 0.02, -0.16], [0.4, 0.1, -0.04]], [[0.4, 0.1, -0.04], [0.98, 0.02, -0.16], [0, 0.02, -0.24]]].map((t) => t.map(([x, y, z]) => [x * d, y, z])); K.add(tris(...W.map((t) => (d > 0 ? t : [t[0], t[2], t[1]]))), `${q}${k}`, { color: shades(A, red ? 0xf0a050 : RED, (p) => abs(p.x) / s - 0.15), kind: 6, flat: true, m: M }); } }
+}
+
+export function dress({ vrm, body, rest: R, U, map, look }) {
+  const T = stage({ vrm, body, rest: R, U, map, look, uv: uvOf(AT) }), { K, S, B, J: J_, M: M_ } = T;
+  K.bone('halo', null); K.bone('rays', 'halo'); crown(K); halo(K); sash(K, R, { cords: [[0.52, 0.0042, RED, 0], [0.42, 0.0018, GOLD, 3], [0.62, 0.0018, GOLD, 3]], gem: EMBER }); knot(K, R); collar(K, R, [[0, IVORY, 0.02, 0], [0.0055, GOLD, 0.02, 3], [0.007, BLOOD, 0.024, 0], [0.0165, GOLD, 0.02, 3], [0.018, INK, 0.05, 0]]); wings(K); fans(K); tucked(K, R); claws(K); cuffs(K); cranes(K);
+
+  // ---- what hangs
+  const inner = S.add(61, 12, { of: 'under', closed: true, flip: true }), middle = S.add(61, 14, { of: 'plum', flip: true }), outer = S.add(81, 18, { of: 'robe', flip: true }), edges = hems(S, [middle, outer], 0xe0b058);
+  const arms = sleeves(S);
+  const silks = [0, 1].map(() => ({ T: new Trail(30, 10, 3), g: S.add(30, 3, { of: 'silk', kind: 6 }) })), tails = [-1, 1].map(() => ({ T: new Trail(14, 16, 3), g: S.add(14, 3, { of: 'obi', kind: 6, map: (u, v) => [(u * 2.5) % 1, v] }) }));
+  const charms = Array.from({ length: 13 }, (_, i) => ({ i, g: S.add(2, 4, { of: 'charm', kind: 6, fine: () => 0.25, map: (u, v) => [(u + (i % 3)) / 3, v] }) }));
+  const locks = hair(S, SK); locks.long();
+  T.finish();
+  const wr = R.round(R.waist.y - 0.05);
+  const fanK = { L: 1, R: 1 }, has = { L: 1, R: 1 }, curve = new THREE.CatmullRomCurve3(Array.from({ length: 6 }, () => V()), false, 'centripetal'); let out = 0, turn = 0, glow = 0;
+
+  return {
+    bones: B,
+    update(s, go, P) {
+      T.sync();
+      const t = s.t, d = min(0.05, s.d), W = s.W, A = s.A, D = s.daz, fly = s.kind === 'cross' ? A : 0, back = -min(0.5, s.v * 0.045); out += (fly - out) * min(1, d * (fly ? 9 : 2)); glow += (W - glow) * min(1, d * 5); turn += d * (0.2 + s.ph * 0.1 + W * 1.6 + A * 1.0) * (1 - D);
+      // the black sun behind her head
+      const hd = J_.head; B.halo.position.set(hd.x * 0.8, hd.y + 0.09, mix(-0.15, hd.z - 0.16, 0.7)); B.halo.rotation.set(-0.05 + D * 0.4, 0, D * 0.3 - 0.08); B.rays.rotation.z = 0.05 * sin(t * 0.3) + turn * 0.03; B.rays.scale.setScalar(1 + W * 0.16 + 0.01 * sin(t * 2.2) - D * 0.03);
+      for (const [k, q] of [['L', 1], ['R', -1]]) { _q.setFromRotationMatrix(M_.head).invert(); for (let j = 0; j < 3; j++) B[`drop${k}${j}`].quaternion.copy(_q).multiply(_r.setFromEuler(_e.set(back * 0.9 + sin(t * 1.7 + j) * 0.05, 0, sin(t * 1.3 + q + j * 0.7) * 0.05 + go.turn * 3)));
+        // wings, each as the pose has it: shut behind her, or open
+        const f = max(0, P[`wing${k}`]) * (1 + 0.03 * sin(t * 1.1 + q)), shut = 1 - min(1, f), wg = B[`wing${k}`], lo = B[`low${k}`]; wg.rotation.set(0.04 - shut * 0.1, q * (0.5 * shut + 0.36 + sin(t * 1.1) * 0.03), -q * (0.1 + D * 0.55 - (f - 0.5) * 0.12)); lo.rotation.set(0, q * (0.5 * shut + 0.18 + sin(t * 1.1 - 0.6) * 0.04), q * D * 0.2);
+        for (let r = 0; r < 2; r++) for (let i = 0; i < (r ? 6 : 9); i++) { const b = B[`f${r}${k}${i}`], a = b.userData.a, m = r ? -q * 2.62 : -q * 0.95; b.rotation.set(0.02 * sin(t * 1.7 - i * 0.5), 0, m + (a - m) * (0.16 + 0.84 * f) + q * 0.015 * sin(t * 1.3 - i * 0.35)); }
+        // a fan in each hand
+        const side = k === 'L' ? 'left' : 'right', hand = J_[`${side}Hand`], mid = J_[`${side}MiddleProximal`], dir = _a.copy(mid).sub(hand).normalize(), th = _b.copy(J_[`${side}ThumbProximal`]).sub(hand); th.addScaledVector(dir, -th.dot(dir)).normalize(); cuffAt(B[`cuff${k}`], J_, side, hand); const pal = _c.crossVectors(dir, th).multiplyScalar(q).normalize(), Y = _d.copy(th).addScaledVector(dir, -0.2).normalize(), X = _f.crossVectors(Y, pal).normalize(), fb = B[`fan${k}`]; // (it lies across her palm, the pin below her little finger, and comes out over her first finger and under her thumb; it opens away from her fingers, over her wrist)
+        fb.quaternion.setFromRotationMatrix(_m.makeBasis(X, Y, pal)); fb.position.copy(hand).addScaledVector(dir, 0.05).addScaledVector(pal, 0.014).addScaledVector(th, -0.03); has[k] += (P[`has${k}`] - has[k]) * min(1, d * 16); const h_ = has[k] < 0.04 ? 0 : has[k]; fb.scale.setScalar(max(1e-4, h_)); B[`tuck${k}`].scale.setScalar(max(1e-4, 1 - h_)); fanK[k] += ((P[`fan${k}`] ?? 1) - fanK[k]) * min(1, d * 14); for (let i = 0; i < 12; i++) { const b = B[`b${k}${i}`]; b.rotation.z = -b.userData.u * 1.94 * fanK[k]; } _q.copy(fb.quaternion).invert(); B[`tassel${k}`].quaternion.copy(_q).multiply(_r.setFromEuler(_e.set(back * 0.5 + sin(t * 2 + q) * 0.1, 0, sin(t * 1.6) * 0.1)));
+        clawsAt(B, J_, k, side, pal); }
+      // the cranes: round her, low before her and high behind, so that none comes between her face and you; and out over the street when she sends them
+      B.sky.position.y = 1.15 + sin(t * 0.8) * 0.03 - D * 0.2; for (let i = 0; i < 8; i++) { const a = (i / 8) * PI * 2 + turn, r = (0.98 + 0.16 * (i % 2)) * (1 + out * 2.2 - W * (s.kind === 'cross' ? 0.3 : 0)), o = B[`crane${i}o`], c = B[`crane${i}`]; o.rotation.y = a; c.position.set(0, mix(-0.55 * cos(a) + (i % 2 ? 0.12 : -0.1) + sin(t * 1.5 + i * 1.7) * 0.05, -0.8, out), r); c.rotation.set(-0.12 - out * 0.1, PI / 2 - out * 1.57, sin(t * 1.5 + i) * 0.15 * (1 - out)); const fl = sin(t * (out > 0.2 ? 14 : 4.5) + i * 1.3) * 0.42; B[`crane${i}L`].rotation.z = 0.28 + fl; B[`crane${i}R`].rotation.z = -0.28 - fl; }
+
+      // ---- the robes: a column to her knees, opening over the floor, and drawn out far behind. All of them part on her left, each higher than the one under it
+      const grow = 1 + W * 0.12 + A * 0.16, e = { t, d, T, go, back, grow, lean: P.lean };
+      const T2 = PI * 2; skirt(inner, { whole: true, r0: -0.008, hip: 0.13, hem: 0.2, side: 0.2, ahead: 0.165, train: 0.12, folds: 14, deep: 0.011, ph: 1.1, a0: () => -PI, a1: () => PI }, e); skirt(middle, { r0: 0.006, hip: 0.149, hem: 0.2, side: 0.28, ahead: 0.23, train: 0.5, folds: 10, deep: 0.022, ph: 0.4, a0: (v) => -0.1 + 0.55 * sm(0, 1, v), a1: (v) => T2 + 0.05 - 0.12 * v, lift: 0.1 }, e); skirt(outer, { r0: 0.011, hip: 0.156, hem: 0.18, side: 0.35, ahead: 0.27, train: 1.0, folds: 9, deep: 0.034, ph: 2.2, a0: (v) => -0.16 + 1.0 * sm(0, 1, v) ** 0.9, a1: (v) => T2 + 0.02 - 0.3 * v, lift: 0.3 }, e);
+      // (gold along every edge that hangs open)
+      edges.update(T);
+      // ---- the sleeves: close at the shoulder, and from there longer and longer, to a point that trails far under each hand
+      arms.update(e);
+      // ---- two lengths of silk, black and blood: one rises behind her left shoulder, one falls away to her right
+      const rH = J_.rightLowerArm, PATH = [[[0.05, 1.28, -0.16], [0.3, 1.42, -0.34], [0.56, 1.72, -0.5], [0.5, 2.06, -0.62], [0.78, 2.3, -0.7], [1.08, 2.16, -0.78]], [[rH.x - 0.02, rH.y - 0.03, rH.z - 0.05], [rH.x - 0.12, rH.y - 0.3, rH.z - 0.26], [-0.42, 0.72, -0.5], [-0.66, 0.42, -0.62], [-0.98, 0.44, -0.8], [-1.22, 0.16, -0.95]]];
+      silks.forEach((q, n) => { PATH[n].forEach((p, i) => curve.points[i].set(p[0] + sin(t * 0.7 + i + n) * 0.03 * i, p[1] + sin(t * 0.9 + i * 1.3 + n * 2) * 0.03 * i - D * 0.1 * i, p[2] + back * i * 0.14)); for (let i = 0; i < 30; i++) { curve.getPoint(i / 29, _a); q.T.want.set([_a.x + sin(t * 1.5 - i * 0.5 + n) * 0.03 * i / 29, _a.y + cos(t * 1.3 - i * 0.55) * 0.04 * i / 29, _a.z], i * 3); } q.T.step(d, go); ribbon(q, 30, (u) => 0.026 * (1 - u ** 3 * 0.96), (u) => 0.9 * sin(t * 0.6 + u * 5 + n * 2)); });
+      // ---- the ends of the sash, down to her hem
+      tails.forEach((q, n) => { const w = n ? 1 : -1, l = n ? 1.16 : 0.92; _a.set(w * 0.035, -0.03, wr.c - R.waist.z - wr.z - 0.06).applyMatrix4(M_.waist); for (let i = 0; i < 14; i++) { const u = i / 13; q.T.want.set([_a.x + w * (0.05 * u + 0.05 * sin(u * 3)) + sin(t * 1.3 + u * 3 + n) * 0.03 * u, _a.y - l * u, _a.z - 0.1 * sin(u * 2) - 0.42 * u * u * u + back * u * 0.6 + sin(t * 1.5 - u * 3) * 0.03 * u], i * 3); } q.T.step(d, go); ribbon(q, 14, (u) => mix(0.022, 0.055, sm(0, 0.5, u)) * (1 - sm(0.86, 1, u) * 0.98), () => 0.1 * w, 0.008); });
+      // ---- charms of paper, one after the other in a long curl behind her
+      for (const { i, g } of charms) { const u = i / 12, a = mix(1.75, 4.9, u) + sin(t * 0.3) * 0.08, r = 0.62 + 0.1 * sin(u * 5 + t * 0.4) + glow * 0.12, y = mix(0.5, 1.42, u) + 0.04 * sin(t * 1.1 + i), x = sin(a) * r, z = cos(a) * r - 0.12 + back * 0.4, yaw = a + 0.5 * sin(t * 0.8 + i * 1.9), c = cos(yaw), si = sin(yaw), hang = 0.16 * sin(t * 1.3 + i * 0.8); for (let j = 0; j < 4; j++) for (let n = 0; n < 2; n++) { const o = (j * 2 + n) * 3, h = (n - 0.5) * 0.055, v = j / 3, b = hang * v * 0.16 + 0.008 * sin(t * 2 + i + v * 4); g.p[o] = x + c * h + si * b; g.p[o + 1] = y - v * 0.165; g.p[o + 2] = z - si * h + c * b; } }
+      // ---- her hair
+      locks.update(e);
+      S.put();
+    },
+    dispose() { T.dispose(); },
+  };
+}

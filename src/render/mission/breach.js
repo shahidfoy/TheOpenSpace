@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clockTexture } from '../chars/temporal.js';
-import { arc } from './ryftModels.js';
+import { arc } from './shards.js';
 import { hull, part, join, paint, field } from './relic.js';
 
 // THE TEAR over the Scramble and what it does to the place: a clock's broken ring hanging over the crossing with
@@ -12,25 +12,28 @@ const toned = '#include <tonemapping_fragment>\n#include <colorspace_fragment>';
 
 export class Breach {
   // off: where the zone's (0, 0) is in the scene; floor(x, z): the street there; grid: the walk grid; few: a phone
-  constructor(scene, map, { off, floor, grid, few = false }) {
+  constructor(scene, map, { off, floor, grid, few = false, color = null }) {
+    // (the tear has the colour of whoever is behind it: the first one's violet and pink, or theirs)
+    const C = (h, k) => new THREE.Color(h).multiplyScalar(k), hue = color == null ? { deep: new THREE.Vector3(0.36, 0.09, 0.75), hot: new THREE.Vector3(1.5, 0.35, 0.95), rim: new THREE.Vector3(1.7, 0.75, 1.5) } : Object.fromEntries([['deep', 0.42], ['hot', 1.35], ['rim', 1.6]].map(([n, k]) => { const c = C(color, k); return [n, new THREE.Vector3(c.r + 0.02, c.g + 0.02, c.b + (n === 'deep' ? 0.16 : 0.08))]; }));
+    const tint = { uDeep: { value: hue.deep }, uHot: { value: hue.hot }, uRim: { value: hue.rim } };
     this.map = map; this.group = new THREE.Group(); this.group.name = 'breach'; this.group.position.set(off.x, 0, off.z); scene.add(this.group);
     this.k = 1; this.want = 1; this.t = 0; this.floor = floor;
     const B = map.breach, y0 = floor(B.x, B.z);
     // the disc: a hole with a swirl in it, seen from any side
     const eye = (this.eye = new THREE.Group()); eye.position.set(B.x, y0 + B.y, B.z); this.group.add(eye);
     this.disc = new THREE.Mesh(new THREE.CircleGeometry(1, 72), new THREE.ShaderMaterial({
-      transparent: true, side: THREE.DoubleSide, depthWrite: false, uniforms: { uT: { value: 0 }, uK: { value: 1 } },
+      transparent: true, side: THREE.DoubleSide, depthWrite: false, uniforms: { uT: { value: 0 }, uK: { value: 1 }, ...tint },
       vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec2 vP; uniform float uT, uK;
+      fragmentShader: `varying vec2 vP; uniform float uT, uK; uniform vec3 uDeep, uHot, uRim;
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.5); }
         float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
         void main(){
           float r = length(vP), a = atan(vP.y, vP.x), rag = 0.86 + 0.09 * n(vec2(a * 3.0, uT * 0.4)) + 0.05 * n(vec2(a * 11.0, uT));
           if (r > rag) discard;
           float s = a + 2.6 * log(r + 0.12) + uT * 0.35, q = n(vec2(s * 2.0, r * 5.0 - uT * 0.6)) * 0.6 + n(vec2(s * 5.0, r * 11.0 - uT)) * 0.4;
-          vec3 c = mix(vec3(0.012, 0.004, 0.035), vec3(0.36, 0.09, 0.75), smoothstep(0.42, 0.75, q) * r);
-          c = mix(c, vec3(1.5, 0.35, 0.95), smoothstep(0.66, 0.86, q) * (0.3 + r));
-          c += vec3(1.7, 0.75, 1.5) * smoothstep(rag - 0.055, rag - 0.01, r);
+          vec3 c = mix(vec3(0.012, 0.004, 0.035), uDeep, smoothstep(0.42, 0.75, q) * r);
+          c = mix(c, uHot, smoothstep(0.66, 0.86, q) * (0.3 + r));
+          c += uRim * smoothstep(rag - 0.055, rag - 0.01, r);
           c += vec3(0.4, 0.9, 1.3) * smoothstep(0.985, 1.0, h(floor(vP * 46.0) + floor(uT * 2.0))) * 1.6;
           gl_FragColor = vec4(c, 0.96 * uK);
           ${toned}
@@ -51,12 +54,12 @@ export class Breach {
     this.h1 = hand(12.5, 0.55); this.h2 = hand(8, 0.8); eye.add(this.h1, this.h2);
     // light down to the street, and a face on the ground under it
     this.beam = new THREE.Mesh(new THREE.CylinderGeometry(6.5, 9.5, B.y, 28, 1, true).translate(0, -B.y / 2, 0), new THREE.ShaderMaterial({
-      transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uT: { value: 0 }, uK: { value: 1 } },
+      transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uT: { value: 0 }, uK: { value: 1 }, ...tint },
       vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec2 vU; uniform float uT, uK; void main(){ float s = step(0.55, fract(vU.x * 26.0 + sin(vU.y * 5.0 + uT) * 0.3)) * step(0.35, fract(vU.y * 5.0 + uT * 0.35 + floor(vU.x * 26.0) * 0.37)); gl_FragColor = vec4(vec3(0.75, 0.3, 1.0) * (0.09 + 0.2 * s) * vU.y * uK, 1.0); }`,
+      fragmentShader: `varying vec2 vU; uniform float uT, uK; uniform vec3 uHot; void main(){ float s = step(0.55, fract(vU.x * 26.0 + sin(vU.y * 5.0 + uT) * 0.3)) * step(0.35, fract(vU.y * 5.0 + uT * 0.35 + floor(vU.x * 26.0) * 0.37)); gl_FragColor = vec4((uHot * 0.5 + vec3(0.1, 0.08, 0.18)) * (0.09 + 0.2 * s) * vU.y * uK, 1.0); }`,
     }));
     eye.add(this.beam);
-    this.face = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: clockTexture(), color: new THREE.Color(1.1, 0.45, 1.6), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.face = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: clockTexture(), color: color == null ? new THREE.Color(1.1, 0.45, 1.6) : C(color, 1.3), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.face.position.set(B.x, y0 + 0.14, B.z); this.face.scale.setScalar(15); this.face.renderOrder = 2; this.group.add(this.face);
 
     // rubble in the air
@@ -80,9 +83,11 @@ export class Breach {
     }
     const cg = mergeGeometries([[0, 0, 0, 1], [0.32, 0.4, 0.1, 0.62], [-0.3, -0.35, 0.22, 0.5], [0.1, 0.55, -0.32, 0.42]].map(([x, l, z, s]) => new THREE.ConeGeometry(0.24 * s + 0.05, 2 * s, 5).translate(0, s * 0.85, 0).rotateZ(-l * 0.9).rotateX(z).translate(x, -0.08, z))).toNonIndexed(); cg.computeVertexNormals();
     this.cry = new THREE.InstancedMesh(cg, new THREE.ShaderMaterial({
-      uniforms: { uT: { value: 0 }, uK: { value: 1 } },
+      uniforms: { uT: { value: 0 }, uK: { value: 1 }, ...tint },
       vertexShader: 'varying vec3 vV, vN; varying float vY, vS; uniform float uK; void main(){ vN = normalMatrix * mat3(instanceMatrix) * normal; vec4 w = instanceMatrix * vec4(position * vec3(1.0, max(0.02, uK), 1.0), 1.0); vS = instanceMatrix[3].x + instanceMatrix[3].z; vY = position.y; vec4 mv = modelViewMatrix * w; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }',
-      fragmentShader: `varying vec3 vV, vN; varying float vY, vS; uniform float uT; void main(){ vec3 n = normalize(vN); float f = 1.0 - abs(dot(n, normalize(vV))); vec3 c = mix(vec3(0.035, 0.015, 0.075), vec3(0.3, 0.1, 0.62), step(0.4, f)); c += vec3(0.95, 0.3, 1.0) * smoothstep(0.6, 1.8, vY) * (0.55 + 0.3 * sin(uT * 2.0 + vS)); c += vec3(0.9, 0.5, 1.2) * step(0.8, f) * 0.7; gl_FragColor = vec4(c, 1.0);\n${toned} }`,
+      fragmentShader: `varying vec3 vV, vN; varying float vY, vS; uniform float uT; uniform vec3 uDeep, uHot, uRim; void main(){ vec3 n = normalize(vN), v = normalize(vV); float f = 1.0 - abs(dot(n, v)); vec3 c = mix(vec3(0.03, 0.02, 0.06) + uDeep * 0.1, uDeep * 0.85, step(0.4, f)); c += uHot * smoothstep(0.6, 1.8, vY) * (0.5 + 0.25 * sin(uT * 2.0 + vS));
+        // (cut glass: a facet here and there throws the light back)
+        vec3 q = floor(reflect(-v, n) * 2.7) + 0.5; c += uHot * 0.55 * pow(abs(sin(dot(q, vec3(7.1, 11.3, 5.7)))), 7.0); c += uRim * step(0.8, f) * 0.45; gl_FragColor = vec4(c, 1.0);\n${toned} }`,
     }), Math.max(1, spots.length));
     this.cry.frustumCulled = false;
     spots.forEach((p, i) => { _o.position.set(p.x, floor(p.x, p.z), p.z); _o.rotation.set(0, i * 2.4, 0); _o.scale.set(p.s, p.s * (0.8 + R(i) * 0.8), p.s); _o.updateMatrix(); this.cry.setMatrixAt(i, _o.matrix); });
@@ -104,12 +109,12 @@ export class Breach {
   }
   close() { this.want = 0; }
   reopen() { this.want = 0.75; }
-  sway(dt) {
+  sway(dt, come = false) { // come: who was behind it is out here
     this.t += dt; const T = this.t;
     this.k += (this.want - this.k) * Math.min(1, dt * 0.9);
     const k = this.k, low = this.want < 0.1;
     for (const m of [this.disc, this.beam, this.cry]) m.material.uniforms.uT.value = T;
-    this.disc.material.uniforms.uK.value = Math.min(1, k * 1.5); this.beam.material.uniforms.uK.value = k;
+    this.disc.material.uniforms.uK.value = Math.min(1, k * 1.5); this.beam.material.uniforms.uK.value = k * (this.met = (this.met ?? 1) + ((come ? 0.12 : 1) - (this.met ?? 1)) * Math.min(1, dt * 2)); // (its light goes down when somebody has come through it: a boss stood in there washed out)
     this.disc.scale.set(13 * Math.max(0.12, k), 13 * (0.35 + 0.65 * k), 1); this.beam.visible = k > 0.08;
     this.eye.rotation.y = Math.sin(T * 0.11) * 0.5 + 0.35; this.eye.position.y = this.floor(this.map.breach.x, this.map.breach.z) + this.map.breach.y + Math.sin(T * 0.5) * 0.4;
     this.ring.rotation.z = -T * 0.03; this.ring.scale.setScalar(0.55 + 0.45 * k);

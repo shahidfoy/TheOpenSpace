@@ -2,14 +2,16 @@ import * as THREE from 'three';
 import { MATERIALS, TIERS } from '../../data/loot.js';
 import { clockTexture } from '../chars/temporal.js';
 import { makeCraft } from '../models.js';
-import { shard, arc, merge } from './ryftModels.js';
-import { box, post, hull, part, join, paint, glass, light, decal, kept, INK, DARK, SLATE, CREAM, BRASS } from './relic.js';
+import { shard, arc, merge } from './shards.js';
+import { box, post, hull, field, part, join, paint, glass, light, decal, kept, Shine, DARK, SLATE, CREAM, BRASS } from './relic.js';
+import { chestShape, LOOK, JEWEL, GEM } from './chests.js';
 
 // THE MISSION'S THINGS on the street: the echoes, the anchors, the boxes, what lies about to be picked up, and the skiff
 // that comes for you. Painted gear with an ink line round it (relic.js), and one colour of light each: that colour is what
 // it is. Each is two to five draws, and its shapes are made once for good.
 const V = (x, y, z) => new THREE.Vector3(x, y, z), two = (f) => [1, -1].map(f), turn = (n, f) => Array.from({ length: n }, (_, i) => f((i / n) * Math.PI * 2, i));
-const ECHO = 0x9a5cff, LIVE = 0x59d8ff, HOME = 0xff8a3d, CHEST = 0x5fe08a, VAULT = 0xffb840;
+const ECHO = 0x9a5cff, LIVE = 0x59d8ff, HOME = 0xff8a3d;
+const ease = (t) => 1 - (1 - t) * (1 - t);
 
 // ---------------- the shapes
 const SHAPES = {
@@ -35,40 +37,23 @@ const SHAPES = {
     part(new THREE.OctahedronGeometry(0.2).scale(0.85, 1.6, 0.85).translate(0, 2.66, 0), 0, { glow: 2.2 }),
   ]),
   ring: () => join(turn(3, (a) => [part(arc(0.8, a + 0.12, a + 1.95, 0.055, 0.05, 7), CREAM, { ink: 0.016 }), part(arc(0.71, a + 0.3, a + 1.75, 0.018, 0.03, 6), 0, { glow: 1.6 })])),
-  // a supply case: a chamfered shell on two skids, cream corners, a handle at each end. (v: the vault, the same with brass and a dial for a lock)
-  case: (v) => join([
-    part(box(1.3, 0.5, 0.78, 0.07).translate(0, 0.33, 0), v ? 0x2c2740 : 0x2f5d58), two((s) => part(box(1.36, 0.1, 0.14, 0.03).translate(0, 0.05, s * 0.26), INK, { ink: 0 })),
-    two((x) => two((z) => part(box(0.17, 0.54, 0.17, 0.04).translate(x * 0.6, 0.33, z * 0.345), v ? BRASS : CREAM))), part(box(1.0, 0.1, 0.8, 0.02).translate(0, 0.22, 0), v ? BRASS : 0xe0763a, { ink: 0.01 }),
-    two((s) => part(arc(0.13, 0, 3.1416, 0.028, 0.028, 6).rotateZ(-1.5708 * s).translate(s * 0.65, 0.4, 0), INK, { ink: 0 })), part(box(1.12, 0.03, 0.6, 0.01).translate(0, 0.59, 0), 0, { glow: 2.2 }), // (its light, when the lid is up)
-    v ? turn(5, (a, i) => part(hull([[0, 0, 0.12], [0.1, 0, -0.08], [-0.1, 0, -0.08], [Math.sin(a) * 0.1, 0.42 + (i % 2) * 0.26, Math.cos(a) * 0.1]]).translate(Math.sin(a) * 0.86, 0, Math.cos(a) * 0.62), 0x6fc6ee, { ink: 0.014 })) : [],
-  ]),
-  // (its hinge is the origin: the back edge)
-  lid: (v) => join([
-    part(hull([1, -1].flatMap((x) => [[x * 0.65, 0, 0], [x * 0.65, 0, 0.8], [x * 0.65, 0.1, 0], [x * 0.65, 0.1, 0.8], [x * 0.58, 0.2, 0.12], [x * 0.58, 0.2, 0.68]])), v ? 0x3a3354 : 0x3b746c),
-    two((x) => part(box(0.13, 0.23, 0.84, 0.04).translate(x * 0.4, 0.1, 0.4), v ? BRASS : CREAM)), part(box(0.24, 0.2, 0.08, 0.03).translate(0, 0.02, 0.83), DARK), part(box(0.13, 0.08, 0.04, 0.015).translate(0, 0.03, 0.875), 0, { glow: 2.4 }),
-    v ? [part(arc(0.2, 0, 6.283, 0.03, 0.04, 14).rotateX(-1.5708).translate(0, 0.21, 0.4), BRASS, { ink: 0.01 }), part(box(0.03, 0.03, 0.17, 0.008).translate(0, 0.23, 0.34), 0, { glow: 2.2 }), part(box(0.11, 0.03, 0.03, 0.008).translate(0.05, 0.23, 0.4), 0, { glow: 2.2 })] : part(box(0.4, 0.02, 0.09, 0.005).translate(0, 0.205, 0.4), 0, { glow: 1.6 }),
-  ]),
   // the post that calls the skiff: a folding lantern on three legs
   lantern: () => join([
     turn(3, (a) => part(hull([[-0.045, 0.9, 0], [0.045, 0.9, 0], [0, 0.9, 0.08], [-0.05, 0, 0.5], [0.05, 0, 0.5], [0, 0, 0.6]]).rotateY(a), SLATE)), part(post(0.075, 0.06, 1.0, 6).translate(0, 0.6, 0), CREAM), part(box(0.44, 0.09, 0.44, 0.03).translate(0, 1.6, 0), DARK), part(box(0.5, 0.08, 0.5, 0.03).translate(0, 2.1, 0), DARK),
     turn(4, (a) => part(box(0.05, 0.44, 0.05, 0.01).translate(0.2, 1.85, 0.2).rotateY(a), DARK, { ink: 0.01 })), part(box(0.26, 0.4, 0.26, 0.08).translate(0, 1.85, 0), 0, { glow: 2.2 }), part(post(0.05, 0.015, 0.3, 5).translate(0, 2.13, 0), DARK),
   ]),
-  // ---- what lies about, each a thing of its own, about as big as a fist
-  fragment: () => join([part(hull([[0, 0.27, 0], [0.1, 0.02, 0.05], [-0.07, 0.06, 0.08], [0.02, -0.02, -0.09], [-0.03, -0.25, 0]]), 0, { glow: 1.1 }), part(hull([[0.13, 0.1, 0], [0.19, -0.05, 0.03], [0.1, -0.06, 0.03], [0.14, -0.05, -0.05], [0.12, -0.2, 0]]), 0, { glow: 1.6 })]),
-  crystal: () => join([[0, 0, 0, 0.5, 0.09], [0.1, 0, 0.5, 0.34, 0.06], [-0.09, 0.04, -0.45, 0.36, 0.065], [0.01, -0.09, 0.15, 0.27, 0.055]].map(([x, z, t, h, r], i) => part(join([part(post(r, r, h * 0.7, 6), 0, { glow: 1 }), part(post(r, 0.004, h * 0.3, 6).translate(0, h * 0.7, 0), 0, { glow: 1 })]).rotateZ(-t).translate(x, -0.22, z), 0, { glow: 0.9 + (i % 2) * 0.5 }))),
-  filament: () => join([part(post(0.05, 0.05, 0.42, 6).translate(0, -0.21, 0), DARK, { ink: 0.012 }), two((s) => part(post(0.13, 0.13, 0.05, 8).translate(0, s * 0.2 - 0.025, 0), CREAM, { ink: 0.012 })), [-0.11, -0.04, 0.03, 0.1].map((y, i) => part(arc(0.125, 0, 6.283, 0.022, 0.022, 12).rotateX(1.5708 + (i % 2 ? 0.14 : -0.14)).translate(0, y, 0), 0, { glow: 1.7 }))]),
-  plate: () => join([part(post(0.27, 0.23, 0.07, 6).rotateX(1.5708).translate(0, 0, -0.035), 0x3b2a55, { ink: 0.014 }), part(post(0.14, 0.1, 0.05, 6).rotateX(1.5708).translate(0, 0, 0.03), 0, { glow: 1.5 }), turn(3, (a) => part(box(0.03, 0.1, 0.03, 0.005).translate(0, 0.19, 0.035).rotateZ(a), 0, { glow: 1.6 }))]),
-  heart: () => join([part(new THREE.IcosahedronGeometry(0.15, 0), 0, { glow: 2.2 }), turn(3, (a, i) => part(arc(0.24, 0.2, 2.5, 0.035, 0.05, 6).rotateX(i * 1.05).rotateY(a), BRASS, { ink: 0.012 }))]),
-  hourglass: () => join([two((s) => [part(post(0.17, 0.17, 0.045, 8).translate(0, s * 0.27 - 0.022, 0), BRASS, { ink: 0.012 }), part(s > 0 ? post(0.02, 0.12, 0.23, 8) : post(0.12, 0.02, 0.23, 8).translate(0, -0.23, 0), 0, { glow: 1.6 })]), turn(3, (a) => part(box(0.028, 0.5, 0.028, 0.006).translate(0, 0, 0.155).rotateY(a), BRASS, { ink: 0.008 }))]),
+  // ---- what lies about: the jewels are in chests.js
   heal: () => join([part(box(0.34, 0.3, 0.16, 0.05), CREAM, { ink: 0.014 }), two((s) => [part(box(0.2, 0.065, 0.02, 0.005).translate(0, 0, s * 0.085), 0, { glow: 1.7 }), part(box(0.065, 0.2, 0.02, 0.005).translate(0, 0, s * 0.086), 0, { glow: 1.7 })]), part(arc(0.07, 0, 3.1416, 0.018, 0.018, 6).translate(0, 0.15, 0), DARK, { ink: 0 })]),
   relic: () => join([part(new THREE.OctahedronGeometry(0.2).scale(0.8, 1.2, 0.8), 0, { glow: 1.6 }), part(arc(0.27, 0, 6.283, 0.022, 0.022, 16).rotateX(1.2), BRASS, { ink: 0.01 })]),
 };
-const shape = (k, ...a) => kept(k + (a[0] ? '+' : ''), () => SHAPES[k](...a));
+Object.assign(SHAPES, JEWEL);
+const shape = (k) => kept(k, () => SHAPES[k]());
 
+const _to = new THREE.Vector3();
 export class Props {
   constructor(M) {
     this.M = M; this.group = new THREE.Group(); this.group.name = 'mission-props'; M.scene.add(this.group);
-    this.t = 0; this.drops = new Map(); this.dropMat = {}; this.set = []; this.lights = [];
+    this.t = 0; this.drops = new Map(); this.going = []; this.dropMat = {}; this.set = []; this.lights = []; this.shine = new Shine(this.group);
     const at = (o) => { const g = new THREE.Group(); g.position.set(o.x + M.off.x, M.floor(o.x, o.z), o.z + M.off.z); this.group.add(g); this.set.push([g, o]); return g; };
     const add = (g, geo, mat, y = 0, cast = true) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.castShadow = cast; g.add(m); return m; };
     const shine = (g, c, r, h) => { const l = light(c, r, h); this.lights.push(l); g.add(l); return l; };
@@ -85,12 +70,23 @@ export class Props {
       return { g, body, mat, ring, pad, b, tether };
     });
     this.caches = M.map.caches.map((c) => {
-      const g = at(c), v = c.kind === 'vault', col = v ? VAULT : CHEST, mat = paint(col), s = v ? 1.5 : 1.12; g.rotation.y = (c.x * 7 + c.z) % 6.28;
-      const kit = new THREE.Group(); kit.scale.setScalar(s); g.add(kit); add(kit, shape('case', v), mat);
-      const lid = add(kit, shape('lid', v), mat, 0.58); lid.position.z = -0.4;
-      const b = shine(g, col, v ? 0.75 : 0.5, v ? 14 : 8), ice = v ? add(g, kept('ice', () => merge([turn(7, (a, i) => shard(V(Math.sin(a) * 1.15, -0.2, Math.cos(a) * 0.85), V(Math.sin(a) * 0.35, 1.7 + (i % 3) * 0.35, Math.cos(a) * 0.3), 0.42, i))])), glass(0x7fd8ff, 0.9), 0, false) : null;
-      return { g, lid, mat, b, ice, open: 0 };
+      const g = at(c), L = LOOK[c.kind], v = c.kind === 'vault', mat = paint(L.col), Q = chestShape(c.kind); g.rotation.y = (c.x * 7 + c.z) % 6.28;
+      const kit = new THREE.Group(); kit.scale.setScalar(L.size); g.add(kit); add(kit, Q.base, mat);
+      const lid = add(kit, Q.lid, mat, Q.y); lid.position.z = Q.z;
+      const b = shine(g, L.col, ...L.beam), glow = shine(g, L.col, 0.55 * L.size, 3.4 * L.size), ice = v ? add(g, kept('ice', () => merge([turn(7, (a, i) => shard(V(Math.sin(a) * 1.15, -0.2, Math.cos(a) * 0.85), V(Math.sin(a) * 0.35, 1.7 + (i % 3) * 0.35, Math.cos(a) * 0.3), 0.42, i))])), glass(0x7fd8ff, 0.9), 0, false) : null;
+      glow.visible = false; glow.position.y = 0.5 * L.size;
+      return { g, kit, lid, mat, b, glow, ice, L, open: 0, v: 0, popT: 0 };
     });
+    // the rifts to get through, one at a time: a broken ring across the street with a skin of light in it
+    this.gates = (M.map.gates || []).map((q, i, L) => {
+      const g = at(q), n = L[i + 1] || L[i - 1] || M.map.core, mat = paint(LIVE), ring = add(g, kept('gate', () => join([turn(10, (a, k) => [part(arc(5.2, a + 0.03, a + 0.58, k % 2 ? 0.34 : 0.46, 0.3, 4), 0x2b2448, { ink: 0.05 }), part(arc(4.72, a + 0.06, a + 0.55, 0.06, 0.34, 4), 0, { glow: 1.1 })]), turn(5, (a) => part(hull([[-0.28, 5.5, 0], [0.28, 5.5, 0], [0, 5.5, 0.28], [0, 5.5, -0.28], [0, 6.9, 0]]).rotateZ(a), 0, { gem: 1 }))])), mat, 4.1);
+      const skin = add(g, kept('gate-skin', () => new THREE.CircleGeometry(4.75, 40)), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uT: { value: 0 }, uK: { value: 1 }, uC: { value: new THREE.Color(LIVE) } },
+        vertexShader: 'varying vec2 vP; void main(){ vP = position.xy / 4.75; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: 'varying vec2 vP; uniform float uT, uK; uniform vec3 uC; void main(){ float r = length(vP), a = atan(vP.y, vP.x), s = sin(a * 5.0 + log(r + 0.08) * 7.0 + uT * 3.0), w = smoothstep(0.55, 1.0, s) * r; float left = step(a / 6.2832 + 0.5, uK) * smoothstep(0.05, 0.0, abs(r - 0.93)); gl_FragColor = vec4(uC * (0.05 + w * 0.5 + pow(r, 5.0) * 0.6) + vec3(0.9, 1.0, 1.0) * left, 1.0); }' }), 4.1, false); skin.renderOrder = 4;
+      g.rotation.y = Math.atan2(n.x - q.x, n.z - q.z); return { g, ring, skin, mat, b: shine(g, LIVE, 1.6, 48) };
+    });
+    // the place that has to be held
+    if (M.map.siege) { const q = M.map.siege, g = at(q), f = field([1.1, 0.6, 0.2], q.r, 0.9); g.add(f); this.held = { g, f, b: shine(g, 0xffb35c, 1, 46) }; }
     { // where the skiff comes down
       const g = at(M.map.beacon), r = M.map.beacon.r, ring = decal(HOME, r, 1); ring.position.y = 0.13; g.add(ring);
       const lamp = add(g, shape('lantern'), paint(HOME)); lamp.position.set(-r * 0.62, 0, -r * 0.62);
@@ -103,9 +99,9 @@ export class Props {
     for (const m of this.drops.values()) m.userData.y = M.floor(m.position.x - M.off.x, m.position.z - M.off.z);
   }
   // (what comes later in the mission, for its loading picture: one of each thing that can lie about, and the skiff)
-  samples() { this.craft(); return [...Object.keys(MATERIALS), 'heal'].map((k) => new THREE.Mesh(shape(k), this.tint(this.colour(k)))); }
+  samples() { this.craft(); this.shine.start(); const s = this.M.map.start, p = this.M.at(s.x, s.z, 1); this.shine.add(p.x, p.y, p.z, p.y, 1, 0xffffff, 0); this.shine.done(0); return [...Object.keys(MATERIALS), 'heal'].map((k) => new THREE.Mesh(shape(k), this.tint(this.colour(k)))); }
   craft() { if (!this.skiff) { this.skiff = makeCraft('skiff'); this.skiff.scale.multiplyScalar(1.15); this.skiff.visible = false; this.group.add(this.skiff); } return this.skiff; }
-  colour(k) { return k === 'heal' ? '#6dffb0' : TIERS[MATERIALS[k]?.tier]?.color || '#ffffff'; }
+  colour(k) { return GEM[k] ?? GEM.relic; }
   tint(c) { return (this.dropMat[c] ||= paint(c)); }
   update(dt) {
     const M = this.M, S = M.S, t = (this.t += dt), ready = (o) => (S.usable ? o.up && !S.guarded(o.id) : o.ready);
@@ -122,7 +118,23 @@ export class Props {
       P.tether.visible = a.on && live;
       if (P.tether.visible) { const B = M.breach.eye.position, d = V(B.x, B.y, B.z).add(M.breach.group.position).sub(P.g.position).sub(V(0, 2.66, 0)), l = d.length(); P.tether.position.set(0, 2.66, 0); P.tether.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize()); const w = (0.5 + a.k * 2.4) * (0.8 + 0.2 * Math.sin(t * 20)); P.tether.scale.set(w, l, w); }
     });
-    S.caches.forEach((c, i) => { const P = this.caches[i], on = ready(c); P.open += ((c.open ? 1 : 0) - P.open) * Math.min(1, dt * 5); P.lid.rotation.x = -P.open * 1.9; P.mat.uniforms.uK.value = c.open ? 1.1 : on ? 0.85 + 0.35 * Math.sin(t * 4) : 0.3; P.b.visible = !c.open; P.b.material.uniforms.uK.value = on ? 1 : 0.4; if (P.ice) P.ice.visible = !on && !c.open; });
+    const using = [...S.players.values()].map((p) => p.using);
+    S.caches.forEach((c, i) => {
+      const P = this.caches[i], on = ready(c); P.g.visible = !c.hid; if (c.hid) return;
+      // (what a boss sat on comes up out of the ground once it is down)
+      if (c.after && P.popT < 1) { P.popT = Math.min(1, P.popT + dt * 0.8); const q = P.popT, b = 1 + 2.2 * (q - 1) ** 3 + 1.2 * (q - 1) ** 2; P.kit.scale.setScalar(P.L.size * Math.max(0.01, b)); P.kit.position.y = (1 - q) * 1.5; P.kit.rotation.y = (1 - q) * 9; }
+      // the lid is thrown up, and swings; while somebody works at it, the whole box shakes
+      P.v += ((c.open ? 1 : 0) - P.open) * dt * 190 - P.v * Math.min(1, dt * 9); P.open = Math.max(0, Math.min(1.25, P.open + P.v * dt)); P.lid.rotation.x = -P.open * 1.85;
+      const busy = !c.open && using.includes(c.id); P.kit.rotation.z = busy ? Math.sin(t * 46) * 0.018 : 0; if (!c.open) P.lid.rotation.x = busy ? -0.05 - 0.05 * Math.abs(Math.sin(t * 23)) : 0;
+      P.mat.uniforms.uK.value = c.open ? 0.8 : busy ? 1.5 : on ? 0.9 + 0.3 * Math.sin(t * 4) : 0.3; P.b.visible = !c.open; P.b.material.uniforms.uK.value = on ? 1 : 0.4; if (P.ice) P.ice.visible = !on && !c.open;
+      if (c.open) { P.openT = (P.openT || 0) + dt; P.glow.visible = true; P.glow.material.uniforms.uK.value = 1.6 * Math.exp(-P.openT * 1.2) + 0.25; }
+    });
+    this.gates.forEach((P, i) => {
+      const on = S.phase === 'gates', now = on && i === S.gate.n, next = on && i === S.gate.n + 1; P.g.visible = now || next; if (!P.g.visible) return;
+      const k = S.gate.T ? Math.max(0, S.gate.t / S.gate.T) : 1, hot = now && S.gate.t < 6, c = hot ? 0xff4a5a : LIVE; if (P.c !== c) { P.c = c; P.mat.uniforms.uC.value.set(c); P.skin.material.uniforms.uC.value.set(c); P.b.material.uniforms.uC.value.set(c); }
+      P.ring.rotation.z = t * (now ? 0.6 : 0.15); P.mat.uniforms.uK.value = now ? (hot ? 1 + 0.5 * Math.sin(t * 14) : 1.2) : 0.25; P.skin.visible = now; P.skin.material.uniforms.uT.value = t; P.skin.material.uniforms.uK.value = k; P.b.material.uniforms.uK.value = now ? 1.4 : 0.35; P.ring.scale.setScalar(now ? 1 : 0.7);
+    });
+    if (this.held) { const on = S.phase === 'siege'; this.held.g.visible = on; this.held.f.uniforms.uT.value = t; this.held.f.uniforms.uK.value = on ? 1 + 0.25 * Math.sin(t * 3) : 0; this.held.b.visible = on && !S.siege.n; }
     // the pad and the skiff
     const ph = S.phase, coming = ph === 'extract' || ph === 'land', B = this.pad;
     B.g.visible = S.sealed && S.phase !== 'boss' || coming; B.ring.material.uniforms.uT.value = t; B.b.material.uniforms.uK.value = coming ? 1.6 + Math.sin(t * 6) * 0.4 : 0.9; B.lamp.material.uniforms.uK.value = coming ? 1 + 0.4 * Math.sin(t * 6) : 0.8;
@@ -133,17 +145,41 @@ export class Props {
     }
     // what lies about
     for (const d of S.drops.values()) if (!this.drops.has(d.id)) this.drops.set(d.id, this.makeDrop(d));
+    this.shine.start();
     for (const [id, m] of this.drops) {
-      if (!S.drops.has(id)) { m.removeFromParent(); m.userData.b?.material.dispose(); this.drops.delete(id); continue; }
-      m.rotation.y = t * 1.6 + id; m.position.y = m.userData.y + 0.6 + Math.sin(t * 2.5 + id) * 0.1; if (m.userData.b) m.userData.b.material.uniforms.uT.value = t;
+      const u = m.userData;
+      if (!S.drops.has(id)) { this.drops.delete(id); u.b?.removeFromParent(); u.b?.material.dispose(); u.to = this.taker(u.x, u.z); u.goT = 0; u.from = m.position.clone(); this.going.push(m); continue; }
+      // thrown out of whatever held it, twice off the ground, and then it floats there and turns
+      u.t += dt; const a = Math.min(1, u.t / 0.55), b = Math.max(0, Math.min(1, (u.t - 0.55) / 0.28)), rest = Math.max(0, Math.min(1, (u.t - 0.7) * 2.2));
+      m.position.x = u.x0 + (u.x - u.x0) * ease(a); m.position.z = u.z0 + (u.z - u.z0) * ease(a);
+      m.position.y = u.y + u.lift + (u.y0 - u.y) * (1 - a) + Math.sin(a * 3.1416) * u.up + Math.sin(b * 3.1416) * 0.35 + rest * (0.42 + Math.sin(t * 2.2 + id) * 0.09);
+      m.rotation.y = t * 1.5 + id * 2 + (1 - a) * 14; m.rotation.z = (1 - rest) * Math.sin(u.t * 11) * 0.7;
+      this.shine.add(m.position.x, m.position.y, m.position.z, u.y, u.r, u.c, id * 0.37, 0.55 + 0.45 * a);
+      if (u.b) { u.b.visible = a >= 1; u.b.material.uniforms.uT.value = t; u.b.position.set(u.x, u.y + 0.05, u.z); }
     }
+    // (taken: it flies to whoever took it)
+    this.going = this.going.filter((m) => {
+      const u = m.userData, k = Math.min(1, (u.goT += dt) / 0.24), to = u.to?.() || u.from; m.position.lerpVectors(u.from, to, k * k); m.position.y += Math.sin(k * 3.1416) * 0.4; m.scale.setScalar(u.s * (1 - k * 0.75)); m.rotation.y += dt * 20;
+      this.shine.add(m.position.x, m.position.y, m.position.z, u.y, u.r * (1 + k), u.c, 0.3, 1.2 * (1 - k)); if (k < 1) return true; m.removeFromParent(); return false;
+    });
+    this.shine.done(t);
+  }
+  // who is nearest to what was taken: where they are, as they go on moving
+  taker(x, z) {
+    const M = this.M; let best = null, bd = 30; for (const p of M.S.players.values()) { const d = Math.hypot(p.x + M.off.x - x, p.z + M.off.z - z); if (!p.down && !p.gone && d < bd) { bd = d; best = p; } }
+    return best && (() => (best.id === M.me && M.P ? _to.copy(M.P.pos).setY(M.P.pos.y + 1) : _to.set(best.x + M.off.x, M.floor(best.x, best.z) + 1, best.z + M.off.z)));
   }
   makeDrop(d) {
     const M = this.M, c = this.colour(d.item), m = new THREE.Mesh(shape(SHAPES[d.item] ? d.item : 'relic'), this.tint(c)), n = TIERS[MATERIALS[d.item]?.tier]?.n || 0;
-    m.scale.setScalar(1.25 + n * 0.1); m.position.set(d.x + M.off.x, 0, d.z + M.off.z); m.userData.y = M.floor(d.x, d.z);
-    if (n >= 2) { const b = (m.userData.b = light(c, 0.13, 2.4 + n * 1.3)); b.position.y = -0.4; m.add(b); }
+    // (out of the box that was just opened, or up from where a Ryft fell)
+    const box = M.S.caches.findIndex((q) => q.open && Math.hypot(q.x - d.x, q.z - d.z) < 3), from = box >= 0 && (this.caches[box].openT || 0) < 2 ? M.S.caches[box] : d, y = M.floor(d.x, d.z), x = d.x + M.off.x, z = d.z + M.off.z, s = 1.5 + n * 0.16 + Math.min(0.3, (d.n || 1) * 0.02);
+    Object.assign(m.userData, { x, z, y, x0: from.x + M.off.x, z0: from.z + M.off.z, y0: y + (from === d ? 0.9 : 0.8), t: -((d.id * 7) % 5) * 0.05, up: 1.3 + ((d.id * 3) % 4) * 0.3, lift: 0.34 * s * 0.5, s, c, r: 0.75 + n * 0.17 });
+    m.scale.setScalar(s); m.position.set(m.userData.x0, m.userData.y0, m.userData.z0);
+    // (a good many of them: two more by it)
+    if (d.n >= 4) for (let i = 0; i < (d.n >= 9 ? 3 : 2); i++) { const o = new THREE.Mesh(m.geometry, m.material), a = i * 2.3 + 1; o.scale.setScalar(0.52); o.position.set(Math.sin(a) * 0.27, -0.13 + i * 0.05, Math.cos(a) * 0.27); o.rotation.set(0.3, i * 2, 0.4 - i * 0.5); m.add(o); }
+    if (n >= 2) { const b = (m.userData.b = light(c, 0.16 + n * 0.03, 2.6 + n * 1.9)); b.visible = false; this.group.add(b); }
     this.group.add(m); return m;
   }
-  dispose() { this.group.removeFromParent(); this.group.traverse((o) => { if (o.isMesh && !this.inSkiff(o)) o.material.dispose(); }); for (const m of Object.values(this.dropMat)) m.dispose(); }
+  dispose() { this.shine.dispose(); this.group.removeFromParent(); this.group.traverse((o) => { if (o.isMesh && !this.inSkiff(o)) o.material.dispose(); }); for (const m of Object.values(this.dropMat)) m.dispose(); }
   inSkiff(o) { for (let p = o; p; p = p.parent) if (p === this.skiff) return true; return false; } // (its pieces are shared with the rest of the game)
 }

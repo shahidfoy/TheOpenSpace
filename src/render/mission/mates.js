@@ -4,7 +4,8 @@ import { HumanSword } from '../chars/katana.js';
 import { CLASSES } from '../chars/classes.js';
 import { lightUp } from '../chars/charLight.js';
 import { Aura } from '../chars/aura.js';
-import { clearPose } from '../chars/poses.js';
+import { cleanWear } from '../chars/arsenal.js';
+import { clearPose, setPose } from '../chars/poses.js';
 import { standOnWall } from '../chars/wallRun.js';
 import { UNLOCK } from '../../data/loot.js';
 import { sink } from '../osm/under/sunk.js';
@@ -16,6 +17,7 @@ import { heightOf } from '../../sim/together.js';
 // THE OTHERS in a mission, as they are on their own machines: their character, their weapon in their hand, the clip they
 // are in and how far into it. Where they are comes from the mission (x, z, height over the street); out of one, from
 // render/together.js (world: it gives the height itself, y).
+const ROUND = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 const WEAPON = ['', 'sword', 'gun'], WARM_MS = 6000, wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 export class Mates {
@@ -23,10 +25,11 @@ export class Mates {
   update(dt) {
     const S = this.M.S; if (this.fx) this.fx.update(dt);
     for (const p of S.players.values()) {
-      if (p.id === this.M.me || p.gone) continue;
+      if (p.id === this.M.me || p.gone || this.M.squad?.has(p.id)) continue; // (an AI teammate this machine plays has a body already: squad.js)
       let m = this.list.get(p.id);
-      if (m && m.char !== `${p.char}|${p.cls}`) { this.drop(m); m = null; }
-      if (!m) { m = { id: p.id, char: `${p.char}|${p.cls}`, ch: null, pos: new THREE.Vector3(), clip: '' }; this.list.set(p.id, m); this.load(m, p); }
+      const wear = this.M.app.missions.crew?.roster.find((r) => r.id === p.id)?.wear || [], key = `${p.char}|${p.cls}|${wear[2] || ''}|${wear[3] || ''}`;
+      if (m && m.char !== key) { this.drop(m); m = null; }
+      if (!m) { m = { id: p.id, char: key, wear, ch: null, pos: new THREE.Vector3(), clip: '' }; this.list.set(p.id, m); this.load(m, p); }
       this.step(m, p, dt);
     }
     for (const [id, m] of this.list) { const p = S.players.get(id); if (!p || p.gone) { this.drop(m); this.list.delete(id); } }
@@ -41,16 +44,17 @@ export class Mates {
       m.ch = c; V.scene.add(c.root); c.root.name = 'mission-mate';
       // (nobody has made the effects yet where you have not walked, but come driving, say: without them the friend was never there)
       if (!V.walk.fx) V.walk.fx = this.fx = new SwordFx(V.scene);
-      if (c.katana) { m.sword = new HumanSword(c, V.walk.fx, V.scene, CLASSES.find((x) => x.id === p.cls) || CLASSES[0]); m.sword.legs = { leg: 0 }; }
+      if (c.katana) { m.sword = new HumanSword(c, V.walk.fx, V.scene, CLASSES.find((x) => x.id === p.cls) || CLASSES[0], cleanWear(p.cls, m.wear)); m.sword.legs = { leg: 0 }; }
       m.hook = c.onPose;
     } catch (e) { console.warn('a team-mate could not be drawn', e); if (m.off || (m.tries = (m.tries || 0) + 1) > 3) return; if (m.ch) { m.ch.root.removeFromParent(); m.ch.dispose(); m.ch = null; } await wait(2500 * m.tries); if (!m.off) this.load(m, m.p || p); }
   }
   step(m, p, dt) {
     const M = this.M, x = p.x + M.off.x, z = p.z + M.off.z;
     m.pos.set(x, heightOf(p, M.world, (a, b) => M.floor(a, b)), z); m.p = p;
+    if (p.ride || m.wheel) this.wheel(m, p, dt);
     if (!m.ch) return;
     const [clip, time, speed, held, na, ga, aim, up, leg, rage] = p.anim || ['idle', 0, 1, 0];
-    const c = m.ch; c.root.visible = !p.lost && !p.hid; if (!m.sat) { c.root.position.copy(m.pos); c.root.rotation.set(0, p.yaw + (leg || 0), 0); }
+    const c = m.ch; c.root.visible = !p.lost && !p.hid && !p.inside; if (!m.sat) { c.root.position.copy(m.pos); c.root.rotation.set(0, p.yaw + (leg || 0), 0); }
     if (m.sat) { /* (as they sit) */ } else if (p.down) { c.root.rotation.x = -1.45; c.root.position.y += 0.18; } else c.root.rotation.x = 0;
     if (m.sat && (!p.seat || m.sat !== p.on)) { m.sat = null; clearPose(c); c.onPose = m.hook || null; M.view.scene.add(c.root); c.root.position.copy(m.pos); c.root.rotation.set(0, p.yaw, 0); m.clip = ''; }
     if (p.seat) { p.seat(c, !m.sat); m.sat = p.on; } // (on a bench, a motorbike, behind somebody on one: render/together.js. p.on: what they are on, and it must be said, or they sit down anew each frame and are never seen to)
@@ -83,12 +87,20 @@ export class Mates {
     else { m.since += dt; if (time !== m.to) { m.pace = Math.min(8, (time - m.at) / Math.max(0.05, Math.min(0.15, m.since))); m.to = time; m.since = 0; } else if (m.since > 0.25) m.pace = 0; m.at = Math.min(m.to, m.at + m.pace * dt); }
     c.scrub(m.at);
   }
+  // a friend at the wheel, on a mission (render/together.js draws those of the city): the vehicle where they are, and they in it
+  wheel(m, p, dt) {
+    const R = p.ride, out = () => { if (!m.wheel) return; m.wheel.car?.group.removeFromParent(); m.wheel = null; p.hid = false; if (p.onWheel) { p.seat = null; p.on = null; p.onWheel = false; } };
+    if (!R || p.down) return out(); if (m.wheel && (m.wheel.k !== R[0] || (m.wheel.m && R[1] && m.wheel.m !== R[1]))) out();
+    if (!m.wheel) { const w = (m.wheel = { k: R[0], m: R[1], car: null }); Promise.all([import('../drive/earthDrive.js'), import('../drive/ride.js')]).then(([{ Car, CARS }, ride]) => { if (m.wheel !== w || m.off) return; w.car = new Car(Object.hasOwn(CARS, w.k) ? w.k : 'sedan', w.m || null); w.ride = ride; if (R[2] != null) w.car.applyCustom({ paint: R[2] }); w.car.setDriver(p.char); this.M.view.scene.add(w.car.group); }).catch((e) => console.warn('a friend\'s car could not be drawn', e)); }
+    const w = m.wheel, q = w.car; p.hid = true; if (!q) return; const v = q.speed; q.vel.copy(m.pos).sub(q.pos).divideScalar(Math.max(dt, 1e-3)); if (q.vel.length() > 120) q.vel.set(0, 0, 0); q.pos.copy(m.pos); q.yaw = Math.PI - p.yaw; q.pitch = R[3] || 0; q.roll = R[4] || 0; q.inThrottle = q.speed > v ? 1 : 0; q.sync(); q.animate(dt);
+    if (q.spec.bike || q.spec.ride) { p.hid = false; p.on = q; p.onWheel = true; p.seat ||= (ch, first) => { const s = q.spec; if (w.ride.rides(q.type)) { if (first) w.ride.ride(q, ch); ch.root.position.set(0, 0, 0); ch.root.rotation.set(0, Math.PI, 0); return; } if (first) setPose(ch, s.pose); q.group.updateMatrixWorld(); q.group.localToWorld(ch.root.position.set(0, s.stand ? s.seat : s.seat - ch.height * 0.5, s.riderZ ?? 0.12)); ch.root.quaternion.copy(q.group.quaternion).multiply(ROUND); }; }
+  }
   // what the weapon of one of them does (bodyNet.js)
   acted(id, L) { const m = this.list.get(id); if (m?.ch && !m.p?.lost) replay(L, m, this.M.view.walk?.fx, this.M.view.camera?.position); }
   // one of them used an art: the paper it leaves is left here too
-  art(id, k) { const m = this.list.get(id); if (m?.sword && m.ch?.root.visible) m.sword.temporal.seen(String(k), m); }
+  art(id, k, at = null) { const m = this.list.get(id); if (m?.sword && m.ch?.root.visible) m.sword.temporal.seen(String(k), m, at); }
   // for the lamps' sake: fallen, somebody to go to
-  nearest(P, r) { let best = null; for (const m of this.list.values()) { const d = m.p && Math.hypot(m.p.x - P.x, m.p.z - P.z); if (m.p?.down && !m.p.lost && d < r) { r = d; best = m.p; } } return best; }
-  drop(m) { m.off = true; m.aura?.clear(); m.sword?.dispose(); if (m.ch) { m.ch.root.removeFromParent(); m.ch.dispose(); m.ch = null; } }
+  nearest(P, r) { let best = null; for (const p of this.M.S.players.values()) { const d = Math.hypot(p.x - P.x, p.z - P.z); if (p.id !== this.M.me && p.down && !p.lost && !p.gone && d < r) { r = d; best = p; } } return best; }
+  drop(m) { m.off = true; m.wheel?.car?.group.removeFromParent(); m.wheel = null; m.aura?.clear(); m.sword?.dispose(); if (m.ch) { m.ch.root.removeFromParent(); m.ch.dispose(); m.ch = null; } }
   dispose() { for (const m of this.list.values()) this.drop(m); this.list.clear(); if (this.fx) this.fx.update(9); } // (what still hung in the air is over)
 }

@@ -1983,7 +1983,7 @@ export class EarthView {
   }
   // ---------------- driving
   callCar(type = 'sedan') {
-    if (this.mission) return;
+    if (this.mission) return this.mission.wheels?.call(type);
     if (!this.walk.active) return;
     const P = this.walk.pos, yaw = Math.PI - this.walk.ctrl.yaw;
     if (BOATS.has(type)) return this.callBoat(type, P, yaw);
@@ -2037,7 +2037,7 @@ export class EarthView {
   }
   // straight into another vehicle of yours, right here (on foot or from the one you're in)
   swapVehicle(type) {
-    if (this.mission) return;
+    if (this.mission) return this.mission.wheels?.call(type);
     if (this.walk.active) return this.callCar(type);
     if (!this.drive.active) return;
     const c = this.drive.car, x = c.pos.x, y = c.pos.y, z = c.pos.z, yaw = c.yaw;
@@ -2141,11 +2141,12 @@ export class EarthView {
 
   updateDriving(dt, I) {
     Car.night = this.osm.U.uNight.value;
+    const M = this.mission; if (M) { M.update(dt, I); if (!this.drive.active || this.mission !== M) return; } // (it can have you out of the car: a wreck, or the end of it)
     this.drive.update(dt, I, this.camera);
     const dc = this.drive.car;
-    this.police.update(dt * this.drive.timeScale, { pos: dc.pos, vel: dc.vel, car: dc });
+    if (!M) this.police.update(dt * this.drive.timeScale, { pos: dc.pos, vel: dc.vel, car: dc });
     this.fight.update(dt, dt, null, null, null, dc);
-    this.updateCareer(dt);
+    if (!M) this.updateCareer(dt);
     this.pos.copy(this.drive.car.pos);
     this.updateGeo();
     if (Math.hypot(this.pos.x, this.pos.z) > RECENTER) this.recenter();
@@ -2172,6 +2173,7 @@ export class EarthView {
     // slow motion (a perfect dodge, a chain, the last blow of a fight) slows the whole street
     const dt = real * this.fight.timeScale(), M = this.mission;
     if (M) M.update(real, I); // (an extraction mission: render/mission. It comes first, so that what it says of your controls counts)
+    if (M && !this.walk.active) return; // (into your car)
     // E: get into a parked car of yours, or take one out of the traffic (in a fight, E is the dash)
     if (I.dodge && !this.mission && !this.walk.held && !this.walk.loading && !(this.walk.ctrl && this.fight.engaged(this.walk.pos, 14))) { if (this.arcade.enter()) return; if (this.openVend()) return; if (this.boardTrain()) return; if (this.useLift()) return; if (this.app.together.rideWith()) return; if (this.drive.nearestParked(this.walk.pos)) { this.enterParked(); return; } if (this.takeStreet()) return; if (this.takeTraffic()) return; if (this.walk.sitDown()) return; }
     this.arcade.ahead(real);

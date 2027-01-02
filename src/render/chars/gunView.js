@@ -112,10 +112,12 @@ export class GunView {
 // the gun as a first-person view model: on the camera, low and to the right, barrel down the view. vm: GunView.vm
 const FPS_Q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0)));
 const _q = new THREE.Quaternion(), _e = new THREE.Euler();
-export function mountFps(gun, camera, scene, recoil = 0, vm = null) {
+// side: 1 the right hand, -1 the left
+export function mountFps(gun, camera, scene, recoil = 0, vm = null, side = 1) {
   if (camera.parent !== scene) scene.add(camera);
   if (gun.parent !== camera) { camera.add(gun); gun.scale.set(1, 1, 1); }
   const s = (gun.userData.size || PISTOL_LEN) / PISTOL_LEN, v = vm || { x: 0, y: 0, rx: 0, ry: 0, dip: 0 };
-  gun.position.set((0.1 + v.x) * s, (-0.135 + v.y + recoil * 0.02 - v.dip * 0.14) * s, (-0.46 + recoil * 0.07) * s);
+  gun.position.set((0.1 * side + v.x) * s, (-0.135 + v.y + recoil * 0.02 - v.dip * 0.14) * s, (-0.46 + recoil * 0.07) * s);
   gun.quaternion.copy(_q.setFromEuler(_e.set(v.rx + recoil * 0.13 - v.dip * 0.7, v.ry, v.ry * 0.6 + v.dip * 0.25))).multiply(FPS_Q);
+  if (gun.userData.charms) { gun.rotateY(0.95); gun.scale.setScalar(0.66); gun.position.x += 0.05 * s; gun.position.y += 0.01 * s; } // (cards: their faces to you, leaning to the middle)
 }

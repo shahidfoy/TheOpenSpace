@@ -38,8 +38,19 @@ test('the crew: four at the most, the same version, and your own place back', ()
   const old = peer(); hello(old, 'k0', PROTOCOL + 1); assert.equal(old.sent[0].t, 'no');
   const P = Array.from({ length: MAX }, peer); P.forEach((p, i) => hello(p, `k${i + 1}`));
   assert.equal(c.roster.length, MAX); assert.equal(P[MAX - 1].sent[0].t, 'no'); assert.ok(c.roster[1].name.length < 40);
-  c.up(P[0], { t: 'card', name: 'a', wear: ['a-crown', 'a-crown', 'constructor'] }); assert.deepEqual(c.roster[1].wear, ['', 'a-crown']); // (a skin is a skin)
+  c.up(P[0], { t: 'card', name: 'a', wear: ['a-crown', 'a-crown', 'constructor'] }); assert.deepEqual(c.roster[1].wear, ['', 'a-crown', '', '']); // (a skin is a skin)
+  c.up(P[0], { t: 'card', name: 'a', cls: 'duelist', wear: ['', '', 'b-fang', 'r-dawn'] }); assert.deepEqual(c.roster[1].wear, ['', '', 'b-fang', '']); // (and a weapon only in the hands it is for)
   const id = P[0].id; P[0].close('lost'); assert.equal(c.roster.length, MAX - 1);
   const back = peer(); hello(back, 'k1'); assert.equal(back.id, id);
   c.up(back, { t: 'ready', on: true }); assert.equal(c.roster.find((r) => r.id === id).ready, true);
+});
+
+test('the crew: an AI teammate fills a place, is ready, and makes room for a friend', () => {
+  const c = new Crew(); c.role = 'host'; c.me = 'p1'; c.roster = [{ id: 'p1', name: 'Host', host: true, ready: true }]; c.n = 1; c.pick = {}; const left = []; c.on.left = (id) => left.push(id);
+  const peer = () => ({ sent: [], send(m) { this.sent.push(m); }, close(w) { c.drop(this, w); } }), hello = (p, key) => c.welcome(p, { t: 'hello', v: PROTOCOL, key, name: 'F', cls: 'sniper', char: 'emo' });
+  for (let i = 0; i < 5; i++) c.fill({ name: 'Rachael', char: 'rachael', cls: 'medium' }); assert.equal(c.roster.length, MAX); assert.equal(c.people, 1); assert.equal(new Set(c.roster.map((r) => r.name)).size, MAX);
+  c.choose({ difficulty: 'hard' }); assert.ok(c.roster.filter((r) => r.bot).every((r) => r.ready)); c.recast('b2', { name: 'Remi', char: 'remi', cls: 'duelist' }); assert.equal(c.roster.find((r) => r.id === 'b2').cls, 'duelist');
+  const f = peer(); hello(f, 'k1'); assert.equal(c.roster.length, MAX); assert.equal(c.people, 2); assert.deepEqual(left, ['b3']); assert.ok(f.sent.some((m) => m.t === 'roster' && m.list.some((r) => r.bot)));
+  c.empty('b1'); c.empty('p2'); assert.equal(c.roster.length, 3); assert.equal(c.people, 2);
+  const g = new Crew(); g.role = 'guest'; g.down({ t: 'roster', list: c.roster, pick: {}, playing: false }); assert.deepEqual(g.roster.map((r) => !!r.bot), c.roster.map((r) => !!r.bot));
 });

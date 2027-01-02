@@ -79,6 +79,10 @@ export function tiersOf(src) {
 }
 
 const _inv = new THREE.Matrix4(), _cm = new THREE.Matrix4();
+// WHERE NO TREE STANDS for now: circles in the scene's metres (a mission's tear pulls them out of the ground, or the one who
+// comes through it stood hidden in a fir). Shrubs and grass stay. Gives back what puts the trees up again
+const bare = new Set();
+export function clearTrees(x, z, r) { const c = { x, z, r }, again = () => { for (const T of all) T.changed(); }; bare.add(c); again(); return () => { bare.delete(c); again(); }; }
 // (a piece may be stretched along the wall: a ledge is as long as its building. And a plant is as big as its scale says)
 const size = (M, o) => Math.sqrt(Math.max(M[o] * M[o] + M[o + 1] * M[o + 1] + M[o + 2] * M[o + 2], M[o + 4] * M[o + 4] + M[o + 5] * M[o + 5] + M[o + 6] * M[o + 6], M[o + 8] * M[o + 8] + M[o + 9] * M[o + 9] + M[o + 10] * M[o + 10]));
 class Pool {
@@ -90,7 +94,7 @@ class Pool {
       this.T = [{ geo: g, err: 0 }, { geo: plain.geo, from: plain.from }]; this.T.radius = g.boundingSphere.radius; this.T.mid = g.boundingSphere.center.clone();
     } else this.T = tiersOf(mesh.geometry);
     this.draw = this.T.map(() => null); this.near = null;
-    this.lit = /glow/i.test(mesh.name);
+    this.lit = /glow/i.test(mesh.name); this.tree = !!mesh.userData.veg && !mesh.userData.small;
   }
   // a tier's own instances, grown as they are needed
   room(k, n) {
@@ -109,12 +113,13 @@ class Pool {
   // which of them are within reach of (x, z) at all: gone through now and then, the short list at each sorting
   // (cap: as far as anything goes; reach: how far for each metre of its size)
   gather(x, z, cap, reach) {
-    const out = [];
+    const out = [], W = this.owner.parent.matrixWorld.elements, B = this.tree ? [...bare].map((c) => [c.x - W[12], c.z - W[14], c.r * c.r]) : [];
     for (const s of this.src) {
       const M = s.instanceMatrix.array, n = s.count;
       for (let i = 0, o = 0; i < n; i++, o += 16) {
         const dx = M[o + 12] - x, dz = M[o + 14] - z, d2 = dx * dx + dz * dz;
         if (d2 > (cap + REACH) ** 2 || (M[o] === 0 && M[o + 1] === 0 && M[o + 2] === 0) || d2 > (Math.min(cap, reach * size(M, o)) + REACH) ** 2) continue; // (one of no size: cut out of the surveyed city)
+        if (B.length && B.some((c) => (M[o + 12] - c[0]) ** 2 + (M[o + 14] - c[1]) ** 2 < c[2])) continue;
         out.push(s, i);
       }
     }
