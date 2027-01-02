@@ -4,7 +4,7 @@
 import { MARINA_BAY } from './marinaBay.js';
 
 const kit = 'landmarks_singapore.glb', D2R = Math.PI / 180;
-const { flyer, grove, golden, silver, flower, cloud, helix, artscience, esplanade } = MARINA_BAY;
+const { flyer, grove, golden, silver, flower, cloud, helix, artscience, esplanade, shoppes } = MARINA_BAY;
 const lerp = (a, b, t) => a + (b - a) * t, at = (v, t) => (Array.isArray(v) ? lerp(v[0], v[1], t) : v);
 const polar = (x, y, r, a) => [x + r * Math.cos(a), y + r * Math.sin(a)];
 
@@ -133,6 +133,42 @@ function museum() {
     ...artscience.petals.map(([deg]) => [...on(deg, 15.5), 2.6, 2.3, 11, -4, -deg]), ...artscience.stairs.map((deg) => [...on(deg, 22.5), 4.6, 4.4, 14, -4, -deg]), [...on(artscience.door, 26), 19, 18, 8.5, -4, -artscience.door]];
 }
 
+// ---- The Shoppes: the arcade by the water, which you can walk through from end to end, and the halls behind it (their roofs
+// can be stood on). The curves are the builder's own: vault() and step_z() in build_landmarks_singapore.py
+const vault = (t) => { const a = 125 * D2R * t; return [0.622 - 0.572 * Math.cos(a), 5.5 + 13.5 * Math.sin(a)]; };
+const stepZ = (h, t) => h - (h - 22.4) * t ** 1.9;
+const ccw = (P) => (P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) > 0 ? P : [...P].reverse());
+// a mass over an outline: its walls, 2 m thick, and a floor over the rest
+function mass(outline, top) {
+  const P = ccw(outline), out = [];
+  P.forEach((a, i) => {
+    const b = P[(i + 1) % P.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(l / 50), o = [-(b[1] - a[1]) / l * 2, (b[0] - a[0]) / l * 2];
+    for (let k = 0; k < n; k++) { const p = [lerp(a[0], b[0], k / n), lerp(a[1], b[1], k / n)], q = [lerp(a[0], b[0], (k + 1) / n), lerp(a[1], b[1], (k + 1) / n)]; out.push(block([p, q, [q[0] + o[0], q[1] + o[1]], [p[0] + o[0], p[1] + o[1]]], -6, top)); }
+  });
+  return [...out, ...floor(P, top).filter(({ ring }) => [0, 2, 4, 6].every((i) => inside(P, ring[i], -ring[i + 1])))];
+}
+export function arcade(A) {
+  const n = A.bays, W = resample(A.water, n), I = resample(A.land, n), blocks = [], rails = [], fl = (i) => lerp(A.floor[0], A.floor[1], i / n);
+  const p = (i, u) => [lerp(W[i][0], I[i][0], u), lerp(W[i][1], I[i][1], u)], quad = (i, u0, u1) => [p(i, u0), p(i + 1, u0), p(i + 1, u1), p(i, u1)];
+  for (let i = 0; i < n; i++) {
+    const F = Math.max(fl(i), fl(i + 1));
+    blocks.push(block(quad(i, 0, 1), -6, F), block(quad(i, 0.02, 0.06), F - 1, F + 6), block(quad(i, 0.86, 1), F - 1, F + 4.7), block(quad(i, 0.78, 1), F + 4.1, F + 4.7), block(quad(i, 0.78, 1), F + 8.8, F + 9.4), block(quad(i, 0.93, 1), F + 4.7, F + 16));
+    for (const t of [0.12, 0.3, 0.5, 0.75]) { const [u, z] = vault(t), [v, y] = vault(t + 0.25); blocks.push(block(quad(i, u, Math.max(v, u + 0.05)), F + Math.min(z, y) - 0.3, F + Math.max(z, y))); }
+    if (i % 2 === 0 && i > 0 && i < n - 1) { const [x, y] = p(i, 0.42); blocks.push(block(Array.from({ length: 8 }, (_, k) => polar(x, y, 1.7, (k * Math.PI) / 4)), F - 1, F + 0.7)); }
+  }
+  for (const i of [0, n]) {
+    const F = fl(i), a = p(i, 0.5), b = [(p(i ? n - 1 : 1, 0.5))[0], (p(i ? n - 1 : 1, 0.5))[1]], l = Math.hypot(a[0] - b[0], a[1] - b[1]), o = [(a[0] - b[0]) / l, (a[1] - b[1]) / l];
+    for (const [u, v, lo] of [[0.03, 0.34, -6], [0.66, 0.97, -6], [0.03, 0.97, F + 4.8]]) rails.push(rail(p(i, u), p(i, v), lo, F + (lo > 0 ? 19 : 6), 0.7));
+    for (let q = 0; q < 6; q++) blocks.push(block([p(i, 0.3), p(i, 0.7), ...[0.7, 0.3].map((u) => { const c = p(i, u); return [c[0] + o[0] * (q + 1) * 0.5, c[1] + o[1] * (q + 1) * 0.5]; })], -6, F - q * 0.28));
+  }
+  return { blocks, rails };
+}
+const arcades = shoppes.arcades.map(arcade);
+const hallRoofs = shoppes.halls.flatMap(({ steps }) => steps.flatMap(({ h, a, b }) => Array.from({ length: 6 }, (_, i) => block([a[i], a[i + 1], b[i + 1], b[i]], shoppes.deck - 1, stepZ(h, (i + 0.5) / 6) + 0.3))));
+const [ox, oy, or] = shoppes.oculus, [bx, by, br] = shoppes.dome;
+// (what the map has here: the arcade's outline, out to the avenue)
+const mall = [[-184, -168], [-150, -140], [-98, -80], [-88, -67], [-50, -1], [-8, 77], [1, 72], [38, 148], [46, 170], [65, 225], [97, 261], [133, 292], [170, 290], [205, 271], [203, 200], [173, 66], [107, -33], [58, -109], [-9, -200], [-61, -260], [-156, -200]];
+
 export const LANDMARKS_SINGAPORE = [
   site(flyer, 'flyer', 'Singapore Flyer', { heading: H, foot: flyer.foot, wheel: true, within: flyer.terminal.map(([x, y]) => { const c = Math.cos(H * D2R), s = Math.sin(H * D2R); return [x * c + y * s, -x * s + y * c]; }),
     also: Array.from({ length: 13 }, (_, i) => [(i - 6) * 12 * Math.sin(H * D2R), (i - 6) * 12 * Math.cos(H * D2R), 10]), plain: 110, far: 30000, flood: 0xe8f0ff, lit: 0.35,
@@ -150,4 +186,10 @@ export const LANDMARKS_SINGAPORE = [
   site(artscience, 'artscience', 'ArtScience Museum', { clear: 52, also: artscience.canopies.map((P) => [P.reduce((a, p) => a + p[0], 0) / P.length, P.reduce((a, p) => a + p[1], 0) / P.length, 9]), plain: 130, far: 20000, flood: 0x9484ff, lit: 0.42, solid: museum() }),
   site(esplanade, 'esplanade', 'Esplanade, Theatres on the Bay', { clear: 40, also: [[-61, -44, 26], [-19, 57, 26]], foot: esplanade.foot, plain: 110, far: 20000, flood: 0xffe2b0, lit: 0.45,
     solid: [[-61, -38, 40, 0, 26], [-20, 56, 40, 0, 26], [0, 0, 1, 0, 10]], blocks: floor(esplanade.base, 10, -10) }),
+  site(shoppes, 'shoppes', 'The Shoppes at Marina Bay Sands', { within: mall, paved: mall, foot: shoppes.foot, also: [[-25, 172, 24], [bx, by, 17]], plain: 330, far: 20000, flood: 0xfff0dc, lit: 0.4,
+    solid: [[ox, oy, or + 0.9, 0, 0.75], [bx, by, br + 2.6, 0, -0.5], [bx, by, br - 1, 0, 15], [bx, by, br - 7, 0, 19.5], [-25.5, 171.5, 17, 0, 17]],
+    rails: [...arcades.flatMap((a) => a.rails), ...Array.from({ length: 16 }, (_, k) => rail(polar(ox, oy, or + 0.6, (k / 8) * Math.PI), polar(ox, oy, or + 0.6, ((k + 1) / 8) * Math.PI), 0, 1.75))],
+    blocks: [...shoppes.halls.flatMap((h) => mass(h.outline, shoppes.deck)), ...shoppes.links.flatMap((l) => mass(l.outline, l.top)), ...hallRoofs, ...arcades.flatMap((a) => a.blocks)] }),
+  // (the sheets of its roofs by the water, which are lit blue at night)
+  site(shoppes, 'shoppes_sails', 'The Shoppes, roof sheets', { foot: shoppes.foot, far: 20000, flood: 0x2b4dff, lit: 1.3 }),
 ];

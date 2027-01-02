@@ -1,7 +1,7 @@
 """Builds Marina Bay, Singapore (procedural, MIT) and exports public/models/landmarks_singapore.glb: the Singapore Flyer
 (its terminal, its wheel and one of its capsules apart, for the wheel turns), the Supertree Grove with its Skyway and the
-Golden and Silver Gardens' trees, the Flower Dome, the Cloud Forest, the Helix Bridge, the ArtScience Museum and the
-Esplanade.
+Golden and Silver Gardens' trees, the Flower Dome, the Cloud Forest, the Helix Bridge, the ArtScience Museum, the
+Esplanade, and The Shoppes with the halls behind them.
 
 Run:  blender --background --factory-startup --python blender/build_landmarks_singapore.py -- public/models [preview_dir] [id,id]
       (ids: build and preview only those, and write no file)
@@ -1228,9 +1228,453 @@ def fill(k, m, poly, z):
         k.face(m, [(*poly[i], z) for i in t], (0, 0, 1))
 
 
+NAMES = ('AURELIA', 'MERIDIAN', 'NOOR & CO', 'KESTREL', 'PAPER CRANE', 'LUMEN', 'ORCHID ROW', 'HALCYON', 'TIDE', 'SABLE', 'VERMILION', 'ATELIER NINE', 'KOPI HOUSE', 'MOONCAKE', 'GILT', 'NORTHLIGHT', 'SILK ROAD', 'PERANAKAN')  # shops of our own: no real makes
+
+
+def words(k, m, s, size, p, right, up):
+    """Raised letters in the font Blender ships, in the middle at p, reading along `right`."""
+    c = bpy.data.curves.new('t', 'FONT')
+    c.font = bpy.data.fonts.load(os.path.join(bpy.utils.system_resource('DATAFILES'), 'fonts', 'Inter.woff2'), check_existing=True)
+    c.size, c.align_x, c.align_y, c.body, c.extrude, c.resolution_u, c.offset = size, 'CENTER', 'CENTER', s, 0.04, 2, size * 0.012
+    o = bpy.data.objects.new('t', c)
+    bpy.context.scene.collection.objects.link(o)
+    me = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+    r, u = Vector(right).normalized(), Vector(up).normalized()
+    n = r.cross(u)
+    V = [tuple(Vector(p) + r * v.co.x + u * v.co.y + n * v.co.z) for v in me.vertices]
+    for f in me.polygons:
+        q = f.normal
+        k.face(m, [V[i] for i in f.vertices], tuple(r * q.x + u * q.y + n * q.z))
+    bpy.data.objects.remove(o)
+
+
+def vault(t):
+    """The arcade's glass vault, t 0 (by the water) to 1 (against the halls): how far across, and how high over its floor."""
+    a = rad(125) * t
+    return 0.622 - 0.572 * math.cos(a), 5.5 + 13.5 * math.sin(a)
+
+
+def shade(t, up=0.0):
+    """The roof of slats hung over it: out past the glass over the promenade, and level where it meets the halls."""
+    u = lerp(-0.17, 1.0, t)
+    return u, 12.3 + up + 8.9 * math.sin(min(1.0, t / 0.68) * math.pi / 2) - 1.4 * max(0, t - 0.68) / 0.32
+
+
+def step_z(h, t):
+    """A step of a hall's roof, t 0 at its crest to 1 at its foot by the avenue."""
+    return h - (h - 22.4) * t ** 1.9
+
+
+def shoppes():
+    """The Shoppes at Marina Bay Sands and the three halls behind them. After "The podium roofs" (The Arup Journal 1/2012,
+    pp32-36): over the convention centre, the casino and the theatres a roof of stepped arcs to the east of a curved crest and
+    one smooth sheet, curved the other way, to the west; along the water a glazed arcade under light roofs of slats, which
+    hang on stays from tall raking tubes. Every step, its height and the outlines are the map's."""
+    k, near, sails = K('shoppes'), K('shoppes_near'), K('shoppes_sails')
+    D, R = DATA['shoppes'], random.Random(31)
+    roof, roof2, under_ = M((0.84, 0.83, 0.79)), M((0.77, 0.76, 0.73)), M((0.36, 0.38, 0.41))
+    sheet, hung, blade = M((0.52, 0.56, 0.6)), M((0.66, 0.67, 0.66)), M((0.7, 0.68, 0.62))
+    frame, slab, pane, pane2, clad = M((0.88, 0.87, 0.83)), M((0.74, 0.73, 0.69)), M((0.17, 0.27, 0.31)), M((0.23, 0.35, 0.38)), M((0.66, 0.67, 0.67))
+    warm, soft, blue = glow((1.0, 0.8, 0.5)), glow((1.0, 0.9, 0.72)), glow((0.25, 0.42, 1.0))
+    clear = glass((0.5, 0.68, 0.68))
+    deck, V = D['deck'], lambda p, z: Vector((p[0], p[1], z))
+
+    # ---- the halls: five floors of white frames with their glass set back, a planted terrace on top, and the roof over that
+    for H in D['halls']:
+        P = ccw([tuple(p) for p in H['outline']])
+        c = centre(P)
+        fill(k, slab, P, deck)
+        for a, b in zip(P, P[1:] + P[:1]):
+            A, B = Vector(a), Vector(b)
+            L = (B - A).length
+            d = (B - A) / L
+            o = Vector((d.y, -d.x))                                      # (out)
+            n = max(1, round(L / 9))
+            at = lambda s, z, out=0.0: (A.x + d.x * s + o.x * out, A.y + d.y * s + o.y * out, z)
+            k.face(clad, [at(0, -6, -1.6), at(L, -6, -1.6), at(L, 1.2, -1.6), at(0, 1.2, -1.6)], (*o, 0))
+            for f in range(4):
+                z0, z1 = 1.2 + f * 4.7, 1.2 + (f + 1) * 4.7
+                for i in range(n):
+                    s0, s1 = L * i / n, L * (i + 1) / n
+                    lit = R.random()
+                    m = warm if lit < 0.07 else soft if lit < 0.11 else pane2 if lit < 0.5 else pane
+                    k.face(m, [at(s0, z0, -1.5), at(s1, z0, -1.5), at(s1, z1, -1.5), at(s0, z1, -1.5)], (*o, 0))
+                    for q in (1, 2):
+                        near.beam(PALE, at(lerp(s0, s1, q / 3), z0, -1.45), at(lerp(s0, s1, q / 3), z1, -1.45), 0.14, 0.14)
+                k.face(slab, [at(0, z1 - 0.1, 0), at(L, z1 - 0.1, 0), at(L, z1 - 0.1, -1.6), at(0, z1 - 0.1, -1.6)], (0, 0, 1))
+                k.face(slab, [at(0, z1 - 0.8, 0), at(L, z1 - 0.8, 0), at(L, z1 - 0.8, -1.6), at(0, z1 - 0.8, -1.6)], (0, 0, -1))
+                k.face(frame, [at(0, z1 - 0.8, 0), at(L, z1 - 0.8, 0), at(L, z1 - 0.1, 0), at(0, z1 - 0.1, 0)], (*o, 0))
+                near.beam(PALE, at(0, z0 + 1.0, -0.15), at(L, z0 + 1.0, -0.15), 0.07, 0.07)
+            for i in range(n + 1):
+                k.beam(frame, at(L * i / n, -6, -0.5), at(L * i / n, deck + 0.9, -0.5), 0.9, 0.95)
+            k.face(frame, [at(0, deck - 0.2, 0.05), at(L, deck - 0.2, 0.05), at(L, deck + 0.95, 0.05), at(0, deck + 0.95, 0.05)], (*o, 0), both=True)
+            for i in range(int(L / 2.6)):                                # the hedge round its terrace
+                x, y, _ = at((i + 0.5) * 2.6, 0, -1.7)
+                bush(k, R, x, y, deck, R.uniform(1.0, 1.5), R.uniform(1.1, 2.0), R.choice(GREENS + [BLOOMS[0]] if R.random() < 0.15 else GREENS), 6)
+        # the crest: the steps' ends by the water, and how far the smooth sheet runs from there to the terrace's edge
+        S = H['steps']
+        n = len(S)
+        side = [(Vector(S[0]['a'][0]), Vector(S[0]['b'][0]))] if n == 1 else [(Vector(s['a'][0]), Vector(s['b'][0])) for s in S]
+        mids = [(a + b) / 2 for a, b in side]
+        ways = [(Vector(s['a'][0]) + Vector(s['b'][0]) - Vector(s['a'][1]) - Vector(s['b'][1])).normalized() for s in S]
+        knots = [(mids[0] * 1.5 - mids[1] * 0.5, ways[0], S[0]['h'])] + [((mids[i] + mids[i + 1]) / 2, (ways[i] + ways[i + 1]).normalized(), (S[i]['h'] + S[i + 1]['h']) / 2) for i in range(n - 1)] + [(mids[-1] * 1.5 - mids[-2] * 0.5, ways[-1], S[-1]['h'])]
+
+        def reach(p, w):
+            """From p along w to the hall's edge."""
+            best = 60.0
+            for a, b in zip(P, P[1:] + P[:1]):
+                a, e = Vector(a), Vector(b) - Vector(a)
+                den = w.x * e.y - w.y * e.x
+                if abs(den) > 1e-6:
+                    q = a - p
+                    t, u = (q.x * e.y - q.y * e.x) / den, (q.x * w.y - q.y * w.x) / den
+                    if t > 0 and -0.001 <= u <= 1.001:
+                        best = min(best, t)
+            return best
+        rows = []
+        far = [max(4.0, reach(p, w) - 7.0) for p, w, h in knots]
+        far[0], far[-1] = min(far[0], far[1]), min(far[-1], far[-2])       # (past a corner it would run on over the next one)
+        for (p, w, h), r in zip(knots, far):
+            rows.append([tuple(V(p + w * r * (1 - t), lerp(deck + 0.5, h - 0.35, t ** 1.55))) for t in (i / 10 for i in range(11))])
+        for r0, r1 in zip(rows, rows[1:]):
+            for i in range(10):
+                sails.face(sheet, [r0[i], r0[i + 1], r1[i + 1], r1[i]], (0, 0, 1), smooth=True)
+            for i in range(11):
+                if i < 10:
+                    near.tube(PALE, r0[i], r0[i + 1], 0.07, 3)
+            k.beam(frame, r0[0], r1[0], 0.5, 0.5)
+            near.tube(blue, (r0[0][0], r0[0][1], r0[0][2] + 0.35), (r1[0][0], r1[0][1], r1[0][2] + 0.35), 0.09, 4)
+        # its steps: each an arc over the hall, its edge away from the highest one tipped up over the next
+        top = max(range(n), key=lambda i: S[i]['h'])
+        for i, s in enumerate(S):
+            N = 12
+            E = [resample(s[e], N) for e in 'ab']
+            tip = [0.9 if (i < top and e == 0) or (i > top and e == 1) or i == top else 0.0 for e in (0, 1)]
+            if (Vector(S[0]['a'][3]) - mids[-1]).length < (Vector(S[0]['b'][3]) - mids[-1]).length:
+                tip = tip[::-1]
+            Z = [[step_z(s['h'], t / N) + tip[e] * (1 - t / N * 0.6) for t in range(N + 1)] for e in (0, 1)]
+            X = [[V(E[e][t], Z[e][t]) for t in range(N + 1)] for e in (0, 1)]
+            for t in range(N):
+                k.face(roof, [tuple(X[0][t]), tuple(X[0][t + 1]), tuple(X[1][t + 1]), tuple(X[1][t])], (0, 0, 1))
+                k.face(under_, [tuple(p - Vector((0, 0, 0.5))) for p in (X[0][t], X[0][t + 1], X[1][t + 1], X[1][t])], (0, 0, -1))
+                for e in (0, 1):
+                    a, b = X[e][t], X[e][t + 1]
+                    out = (X[e][t] - X[1 - e][t])
+                    first = (i == 0 or i == n - 1) and (V(E[e][6], 0) - V(mids[n // 2], 0)).length > (V(E[1 - e][6], 0) - V(mids[n // 2], 0)).length
+                    k.face(frame, [tuple(a), tuple(b), tuple(b - Vector((0, 0, 0.55))), tuple(a - Vector((0, 0, 0.55)))], tuple(out))
+                    lo = (lambda p: deck) if first else (lambda p: p.z - 3.0)
+                    q = out.normalized() * -0.7
+                    q.z = 0
+                    a, b = a + q, b + q
+                    if first:                                            # the great arch at the end of the hall: glass below, white metal with a few slots over it
+                        za, zb = min(a.z - 0.5, deck + 4.2), min(b.z - 0.5, deck + 4.2)
+                        k.face(pane2, [(a.x, a.y, deck), (b.x, b.y, deck), (b.x, b.y, zb), (a.x, a.y, za)], tuple(out))
+                        k.face(clad, [(a.x, a.y, za), (b.x, b.y, zb), (b.x, b.y, b.z - 0.5), (a.x, a.y, a.z - 0.5)], tuple(out))
+                        k.beam(frame, (a.x, a.y, deck), (a.x, a.y, a.z - 0.5), 0.3, 0.3)
+                        k.beam(frame, (a.x, a.y, za), (b.x, b.y, zb), 0.3, 0.3)
+                        for f in (7.2, 10.2):
+                            if min(a.z, b.z) > deck + f + 2 and t % 3:
+                                g = out.normalized() * 0.06
+                                k.face(pane, [(a.x + g.x, a.y + g.y, deck + f), (b.x + g.x, b.y + g.y, deck + f), (b.x + g.x, b.y + g.y, deck + f + 1.3), (a.x + g.x, a.y + g.y, deck + f + 1.3)], tuple(out))
+                    else:
+                        k.face(under_, [(a.x, a.y, lo(a)), (b.x, b.y, lo(b)), (b.x, b.y, b.z - 0.5), (a.x, a.y, a.z - 0.5)], tuple(out))
+                    if t % 2 == 0:
+                        near.tube(roof2, tuple(X[0][t] + Vector((0, 0, 0.07))), tuple(X[1][t] + Vector((0, 0, 0.07))), 0.05, 3)
+            for t, w in ((0, 1), (N, -1)):                               # its two ends: a white edge, and down to the terrace
+                a, b = X[0][t], X[1][t]
+                out = tuple(Vector((*ways[i], 0)) * w)
+                k.face(frame, [tuple(a), tuple(b), tuple(b - Vector((0, 0, 0.9))), tuple(a - Vector((0, 0, 0.9)))], out)
+                k.face(pane2 if t else under_, [tuple(a - Vector((0, 0, 0.9))), tuple(b - Vector((0, 0, 0.9))), (b.x, b.y, deck if t else b.z - 3), (a.x, a.y, deck if t else a.z - 3)], out)
+        # trees on the terrace along the water, under the stays
+        for p, w, h in knots[1:-1]:
+            q = p + w * max(4.0, reach(p, w) - 4.2)
+            R.random() < 0.9 and palm(k, R, q.x, q.y, deck, R.uniform(4.5, 6.5))
+
+    # ---- between them: low blocks with a planted roof and a ridge of glass
+    for L in D['links']:
+        P = ccw([tuple(p) for p in L['outline']])
+        z = L['top']
+        fill(k, slab, P, z)
+        for a, b in zip(P, P[1:] + P[:1]):
+            A, B = Vector(a), Vector(b)
+            n = max(1, round((B - A).length / 6))
+            o = Vector(((B - A).y, -(B - A).x, 0))
+            k.face(frame, [(*a, z - 1.4), (*b, z - 1.4), (*b, z + 0.9), (*a, z + 0.9)], tuple(o), both=True)
+            for i in range(n):
+                p, q = A.lerp(B, i / n), A.lerp(B, (i + 1) / n)
+                floors = round((z - 1.4) / 3.6)
+                for f in range(floors):
+                    z0, z1 = (z - 1.4) * f / floors, (z - 1.4) * (f + 1) / floors
+                    k.face(R.choice((soft, pane2, pane2, pane2, pane, pane, pane)), [(*p, z0 if f else -6), (*q, z0 if f else -6), (*q, z1), (*p, z1)], tuple(o))
+                    k.beam(frame, (*p, z1), (*q, z1), 0.5, 0.45)
+                    k.beam(PALE, (*p.lerp(q, 0.5), z0), (*p.lerp(q, 0.5), z1), 0.16, 0.16)
+                k.beam(frame, (*p, -6), (*p, z - 0.5), 0.5, 0.5)
+            for i in range(int((B - A).length / 2.8)):
+                p = A.lerp(B, (i + 0.5) * 2.8 / (B - A).length) - Vector((o.x, o.y)).normalized() * 1.5
+                bush(k, R, p.x, p.y, z, R.uniform(1.0, 1.6), R.uniform(1.0, 1.9), R.choice(GREENS), 6)
+
+    # ---- the arcade: a vault of glass on white ribs, shops along the halls inside it, and its roof of slats
+    masts = []
+    for A in D['arcades']:
+        n, (f0, f1) = A['bays'], A['floor']
+        W, I = resample(A['water'], n), resample(A['land'], n)
+        fl = lambda i, f0=f0, f1=f1, n=n: lerp(f0, f1, i / n)
+        at = lambda i, u, z, W=W, I=I: Vector((lerp(W[i][0], I[i][0], u), lerp(W[i][1], I[i][1], u), z))
+        on = lambda i, t: at(i, vault(t)[0], vault(t)[1] + fl(i))
+        for i in range(n + 1):
+            T = [on(i, j / 14) for j in range(15)]
+            end = i in (0, n)
+            for a, b in zip(T, T[1:]):
+                k.beam(frame, tuple(a), tuple(b), 0.9 if end else 0.28, 0.8 if end else 0.5)
+            k.beam(frame, tuple(at(i, 0.05, -4)), tuple(at(i, 0.05, fl(i) + 5.6)), 0.7, 0.7)
+            if i == n:
+                break
+            U = [on(i + 1, j / 14) for j in range(15)]
+            for j in range(14):
+                hi = j >= 10                                             # (solid where it runs in under the halls)
+                k.face(frame if hi else clear, [tuple(T[j]), tuple(T[j + 1]), tuple(U[j + 1]), tuple(U[j])], tuple(T[j] - at(i, 0.6, 3)), both=True)
+                if j and not hi:
+                    k.tube(frame, tuple(T[j]), tuple(U[j]), 0.07, 4)
+                if not hi:
+                    for q in (1, 2):
+                        near.tube(PALE, tuple(T[j].lerp(U[j], q / 3)), tuple(T[j + 1].lerp(U[j + 1], q / 3)), 0.045, 3)
+            # its floor, and under the vault by the water the shop fronts that look out on the promenade
+            k.face(PAVE, [tuple(at(i, 0.0, fl(i))), tuple(at(i, 1, fl(i))), tuple(at(i + 1, 1, fl(i + 1))), tuple(at(i + 1, 0.0, fl(i + 1)))], (0, 0, 1))
+            for u0, u1, m in ((0.14, 0.17, STONE), (0.27, 0.57, PALE), (0.69, 0.72, STONE)):   # bands of stone in it, a diamond in every bay
+                k.face(m, [tuple(at(i, u0, fl(i) + 0.012)), tuple(at(i, u1, fl(i) + 0.012)), tuple(at(i + 1, u1, fl(i + 1) + 0.012)), tuple(at(i + 1, u0, fl(i + 1) + 0.012))], (0, 0, 1))
+            m_ = lambda v, u: tuple(at(i, u, fl(i) + 0.024).lerp(at(i + 1, u, fl(i + 1) + 0.024), v))
+            k.face(STONE, [m_(0.5, 0.3), m_(0.86, 0.42), m_(0.5, 0.54), m_(0.14, 0.42)], (0, 0, 1))
+            k.face(PAVE, [(x, y, z + 0.012) for x, y, z in (m_(0.5, 0.34), m_(0.74, 0.42), m_(0.5, 0.5), m_(0.26, 0.42))], (0, 0, 1))
+            for e in (0.24, 0.6):                                        # benches along it
+                near.beam(M((0.5, 0.36, 0.24)), m_(0.3, e)[:2] + (fl(i) + 0.45,), m_(0.55, e)[:2] + (fl(i) + 0.45,), 0.55, 0.12) if i % 2 else None
+                near.beam(MID, m_(0.33, e)[:2] + (fl(i) + 0.2,), m_(0.52, e)[:2] + (fl(i) + 0.2,), 0.3, 0.4) if i % 2 else None
+            k.face(slab, [tuple(at(i, 0.0, -6)), tuple(at(i, 0.0, fl(i))), tuple(at(i + 1, 0.0, fl(i + 1))), tuple(at(i + 1, 0.0, -6))], tuple(at(i, 0, 0) - at(i, 1, 0)))
+            for e, z in ((0.04, 5.5), (0.04, 4.3)):
+                k.beam(frame, tuple(at(i, e, fl(i) + z)), tuple(at(i + 1, e, fl(i + 1) + z)), 0.9 if z > 5 else 0.35, 0.5 if z > 5 else 0.2)
+            lo = [at(i, 0.05, fl(i)), at(i + 1, 0.05, fl(i + 1)), at(i + 1, 0.05, fl(i + 1) + 5.5), at(i, 0.05, fl(i) + 5.5)]
+            k.face(clear, [tuple(p) for p in lo], tuple(at(i, 0, 0) - at(i, 1, 0)), both=True)
+            for q in (1, 2):
+                k.beam(frame, tuple(lo[0].lerp(lo[1], q / 3)), tuple(lo[3].lerp(lo[2], q / 3)), 0.12, 0.12)
+            # the shops: three floors of them against the halls, the upper two along galleries
+            inn = tuple(at(i, 0, 0) - at(i, 1, 0))
+            for s in range(3):
+                z, u = s * 4.7, 0.86 if s == 0 else 0.93                 # (a front; the shop's room is behind it)
+                a, b = at(i, u, fl(i) + z), at(i + 1, u, fl(i + 1) + z)
+                up = Vector((0, 0, 1))
+                for q in range(2):
+                    p0, p1 = a.lerp(b, q / 2 + 0.03), a.lerp(b, q / 2 + 0.47)
+                    o = Vector(inn).normalized()
+                    d, W_ = (p1 - p0).normalized(), (p1 - p0).length
+                    at_ = lambda x, z_, y=0.0: tuple(p0 + d * x + up * z_ - o * y)        # (along the front, up, and back into the shop)
+                    wall = R.choice((M((0.8, 0.74, 0.64)), M((0.62, 0.66, 0.68)), M((0.74, 0.6, 0.52)), M((0.5, 0.42, 0.36)), M((0.84, 0.83, 0.8))))
+                    sgn = R.choice((DARK, WHITE, M((0.45, 0.12, 0.14)), M((0.12, 0.28, 0.3)), M((0.62, 0.5, 0.3))))
+                    DEEP = 1.15
+                    # a room behind the glass: its back, sides, floor and a lit ceiling
+                    k.face(wall, [at_(0, 0.1, DEEP), at_(W_, 0.1, DEEP), at_(W_, 3.1, DEEP), at_(0, 3.1, DEEP)], inn)
+                    k.face(MID, [at_(0, 0.1), at_(W_, 0.1), at_(W_, 0.1, DEEP), at_(0, 0.1, DEEP)], (0, 0, 1))
+                    k.face(R.choice((warm, soft, soft)), [at_(0, 3.1), at_(W_, 3.1), at_(W_, 3.1, DEEP), at_(0, 3.1, DEEP)], (0, 0, -1))
+                    for x in (0, W_):
+                        k.face(wall, [at_(x, 0.1), at_(x, 0.1, DEEP), at_(x, 3.1, DEEP), at_(x, 3.1)], tuple(d * (1 if x == 0 else -1)))
+                    # shelves with bags, boxes and bottles on them, and a lit panel over the lower ones
+                    for x0 in (W_ * 0.06, W_ * 0.66):
+                        x1 = x0 + W_ * 0.28
+                        k.face(soft, [at_(x0, 2.35, DEEP - 0.04), at_(x1, 2.35, DEEP - 0.04), at_(x1, 2.85, DEEP - 0.04), at_(x0, 2.85, DEEP - 0.04)], inn)
+                        for z_ in (0.7, 1.25, 1.8):
+                            near.beam(DARK, at_(x0, z_, DEEP - 0.22), at_(x1, z_, DEEP - 0.22), 0.4, 0.05)
+                            for g in range(4):
+                                c, h_ = Vector(at_(lerp(x0 + 0.15, x1 - 0.15, g / 3), z_ + 0.03, DEEP - 0.24)), R.uniform(0.14, 0.36)
+                                near.box(R.choice(BLOOMS + [DARK, WHITE, sgn]), R.uniform(0.12, 0.3), 0.18, h_, c.x, c.y, c.z, deg=math.degrees(math.atan2(d.y, d.x)))
+                    c = Vector(at_(W_ * 0.5, 0.1, DEEP * 0.55))          # a table in its window
+                    near.box(sgn, W_ * 0.2, 0.55, 0.75, c.x, c.y, c.z, deg=math.degrees(math.atan2(d.y, d.x)))
+                    near.box(R.choice(BLOOMS), 0.3, 0.2, 0.3, c.x, c.y, c.z + 0.75, deg=math.degrees(math.atan2(d.y, d.x)))
+                    k.face(clear, [at_(0, 0.1, 0.02), at_(W_, 0.1, 0.02), at_(W_, 3.1, 0.02), at_(0, 3.1, 0.02)], inn)
+                    for x in (0, W_ * 0.38, W_ * 0.62, W_):
+                        k.beam(sgn, at_(x, 0, -0.03), at_(x, 3.1, -0.03), 0.1, 0.12)
+                    k.beam(sgn, at_(0, 3.5, 0), at_(W_, 3.5, 0), 0.35, 0.85)
+                    if s == 0:
+                        words(near, WHITE if sgn is not WHITE else DARK, R.choice(NAMES), 0.46, at_(W_ / 2, 3.5, -0.2), tuple(d if d.cross(up).dot(o) > 0 else -d), (0, 0, 1))
+                k.face(frame, [tuple(a + up * 3.9), tuple(b + up * 3.9), tuple(b + up * 4.7), tuple(a + up * 4.7)], inn)
+                k.beam(frame, tuple(a + Vector(inn).normalized() * 0.1), tuple(a + Vector(inn).normalized() * 0.1 + up * 4.7), 0.7, 0.5)
+                if s:
+                    g0, g1 = at(i, 0.78, fl(i) + z), at(i + 1, 0.78, fl(i + 1) + z)
+                    k.face(slab, [tuple(a), tuple(b), tuple(g1), tuple(g0)], (0, 0, 1))
+                    k.face(frame, [tuple(p - up * 0.6) for p in (a, b, g1, g0)], (0, 0, -1))
+                    k.face(frame, [tuple(g0 - up * 0.6), tuple(g1 - up * 0.6), tuple(g1), tuple(g0)], inn)
+                    k.face(clear, [tuple(g0), tuple(g1), tuple(g1 + up * 1.1), tuple(g0 + up * 1.1)], inn, both=True)
+                    k.beam(STEEL, tuple(g0 + up * 1.12), tuple(g1 + up * 1.12), 0.1, 0.07)
+                    near.beam(soft, tuple(g0.lerp(a, 0.4) - up * 0.63), tuple(g1.lerp(b, 0.4) - up * 0.63), 0.5, 0.06)
+            if i % 2 == 0 and 0 < i < n - 1:                             # down its middle: planters and benches
+                p = at(i, 0.42, fl(i))
+                k.lathe(frame, [(1.5, p.z), (1.7, p.z + 0.7), (1.3, p.z + 0.7)], 14, p.x, p.y)
+                palm(k, R, p.x, p.y, p.z + 0.6, 5.2)
+                palm(k, R, p.x + 0.3, p.y + 0.2, p.z + 0.6, 4.1)
+                for q in range(5):
+                    bush(k, R, *polar(p.x, p.y, 0.8, q * 1.26), p.z + 0.6, 0.45, 0.6, R.choice(GREENS), 6)
+        # the two ends: a wall of glass in the arch, the doors under it, the name over those
+        for i, s in ((0, -1), (n, 1)):
+            j = 1 if i == 0 else n - 1
+            o = (at(i, 0.5, 0) - at(j, 0.5, 0)).normalized()
+            F = fl(i)
+            arc = [vault(t / 24) for t in range(25)]
+            k.face(clear, [tuple(at(i, arc[0][0], F + 5.5))] + [tuple(at(i, u, F + z)) for u, z in arc] + [tuple(at(i, arc[-1][0], F + 5.5))], tuple(o), both=True)
+            over = lambda u: max([z for (a, z), (b, _) in zip(arc, arc[1:]) if a <= u <= b] or [5.5])
+            for q in range(1, 12):
+                u = lerp(arc[0][0], arc[-1][0], q / 12)
+                k.beam(frame, tuple(at(i, u, F + 5.5)), tuple(at(i, u, F + over(u))), 0.14, 0.2)
+            for z in (8.2, 10.9, 13.6, 16.3):
+                us = [u for u in (q / 100 for q in range(5, 96)) if over(u) > z]
+                k.beam(frame, tuple(at(i, us[0], F + z)), tuple(at(i, us[-1], F + z)), 0.12, 0.14)
+            k.beam(frame, tuple(at(i, 0.02, F + 5.3)), tuple(at(i, 0.98, F + 5.3)), 1.3, 1.1)
+            for u in (0.05, 0.2, 0.32, 0.68, 0.8, 0.95):
+                k.beam(frame, tuple(at(i, u, -4)), tuple(at(i, u, F + 5.3)), 0.8, 0.8)
+            for u0, u1 in ((0.05, 0.2), (0.2, 0.32), (0.68, 0.8), (0.8, 0.95)):
+                k.face(clear, [tuple(at(i, u0, F)), tuple(at(i, u1, F)), tuple(at(i, u1, F + 4.8)), tuple(at(i, u0, F + 4.8))], tuple(o), both=True)
+            side_ = (at(i, 1, 0) - at(i, 0, 0)).normalized() * (1 if (at(i, 1, 0) - at(i, 0, 0)).cross(Vector((0, 0, 1))).dot(o) > 0 else -1)
+            words(k, DARK, 'THE SHOPPES AT MARINA BAY SANDS', 0.95, tuple(at(i, 0.5, F + 5.3) + o * 0.72), tuple(side_), (0, 0, 1))
+            for q in range(6):                                           # the steps down from its doors
+                z = F - q * 0.28
+                a, b = at(i, 0.3, z) + o * (q * 0.5), at(i, 0.7, z) + o * (q * 0.5)
+                c_ = (a + b) / 2 + o * 0.5
+                k.beam(PAVE2, tuple(a + o * 0.25 - Vector((0, 0, 1.5))), tuple(b + o * 0.25 - Vector((0, 0, 1.5))), 0.5, 3.0)
+        masts.append((at, fl, n, 0.0, 0.0))
+
+    PZ = D['plaza']
+    W, I = resample(PZ['water'], PZ['bays']), resample(PZ['land'], PZ['bays'])
+    masts.append((lambda i, u, z, W=W, I=I: Vector((lerp(W[i][0], I[i][0], u), lerp(W[i][1], I[i][1], u), z)), lambda i: 0.0, PZ['bays'], 5.5, 0.36))
+
+    # the roofs of slats, each on its box rafters, and the raking tubes they hang from
+    for at, fl, n, up, cut in masts:
+        M_ = 16
+        ts = [lerp(cut, 1, j / M_) for j in range(M_ + 1)]
+        on = lambda i, t: at(i, shade(t)[0], shade(t, up)[1] + fl(i))
+        for i in range(n + 1):
+            T = [on(i, t) for t in ts]
+            for a, b in zip(T, T[1:]):
+                k.beam(frame, tuple(a - Vector((0, 0, 0.5))), tuple(b - Vector((0, 0, 0.5))), 0.34, 0.85)
+            if i == n:
+                break
+            U = [on(i + 1, t) for t in ts]
+            for j in range(M_):
+                if ts[j] > 0.55:                                         # solid by the halls
+                    k.face(hung, [tuple(T[j]), tuple(T[j + 1]), tuple(U[j + 1]), tuple(U[j])], (0, 0, 1), smooth=True)
+                    k.face(frame, [tuple(p - Vector((0, 0, 0.12))) for p in (T[j], T[j + 1], U[j + 1], U[j])], (0, 0, -1))
+                else:
+                    for q in (0.0, 0.5):                                 # and open slats over the water side, each a deep blade
+                        a, b = T[j].lerp(T[j + 1], q), U[j].lerp(U[j + 1], q)
+                        d = (T[j + 1] - T[j]).normalized() * 0.42
+                        k.face(blade, [tuple(a), tuple(b), tuple(b + d + Vector((0, 0, 0.14))), tuple(a + d + Vector((0, 0, 0.14)))], (0, 0, 1))
+                        k.face(roof2, [tuple(a), tuple(b), tuple(b + d + Vector((0, 0, 0.14))), tuple(a + d + Vector((0, 0, 0.14)))], (0, 0, -1))
+                        k.face(roof2, [tuple(a), tuple(b), tuple(b - Vector((0, 0, 0.3))), tuple(a - Vector((0, 0, 0.3)))], tuple(at(i, 0, 0) - at(i, 1, 0)), both=True)
+            k.beam(frame, tuple(T[0]), tuple(U[0]), 0.3, 0.4)
+        for i in range(1, n, 3):
+            foot, head = at(i, 1.03, 19.5), at(i, 0.93, 34.5 + up * 0.6)
+            k.tube(WHITE, tuple(foot), tuple(foot.lerp(head, 0.5)), 0.34, 10, 0.5)
+            k.tube(WHITE, tuple(foot.lerp(head, 0.5)), tuple(head), 0.5, 10, 0.24)
+            k.lathe(glow((1.0, 0.3, 0.25)), [(0.16, head.z), (0.16, head.z + 0.3)], 6, head.x, head.y)
+            for e in (-1, 0, 1):
+                j = max(0, min(n, i + e))
+                for t in (max(cut, 0.12), 0.5) if e == 0 else (max(cut, 0.3),):
+                    k.tube(WHITE, tuple(head - Vector((0, 0, 0.4))), tuple(on(j, t)), 0.07, 4)
+                k.tube(WHITE, tuple(head - Vector((0, 0, 0.4))), tuple(at(i, 1.25, deck) + (at(j, 1, 0) - at(i, 1, 0)) * 0.5), 0.07, 4)
+
+    # ---- over the plaza, from one hall's terrace to the next: a footbridge hung from two tied arches
+    a, b = V(D['plaza']['land'][0], deck + 0.9), V(D['plaza']['land'][1], deck + 0.9)
+    d = (b - a).normalized()
+    a, b = a - d * 5, b + d * 5
+    s = Vector((d.y, -d.x, 0))
+    for e in (-1, 1):
+        Q = [a.lerp(b, i / 16) + s * e * 2.3 for i in range(17)]
+        T = [p + Vector((0, 0, 6.2 * math.sin(math.pi * i / 16))) + s * e * 1.2 * math.sin(math.pi * i / 16) for i, p in enumerate(Q)]
+        for i in range(16):
+            k.tube(WHITE, tuple(T[i]), tuple(T[i + 1]), 0.3, 8)
+            k.beam(WHITE, tuple(Q[i]), tuple(Q[i + 1]), 0.35, 0.6)
+            k.face(clear, [tuple(Q[i]), tuple(Q[i + 1]), tuple(Q[i + 1] + Vector((0, 0, 1.2))), tuple(Q[i] + Vector((0, 0, 1.2)))], tuple(s * e), both=True)
+            if i:
+                k.tube(STEEL, tuple(Q[i]), tuple(T[i]), 0.05, 4)
+    k.face(M((0.5, 0.38, 0.28)), [tuple(p) for p in (a - s * 2.3, b - s * 2.3, b + s * 2.3, a + s * 2.3)], (0, 0, 1))
+    k.face(frame, [tuple(p - Vector((0, 0, 0.3))) for p in (a - s * 2.3, b - s * 2.3, b + s * 2.3, a + s * 2.3)], (0, 0, -1))
+
+    # ---- the Rain Oculus: a great dish of glass in the plaza, water going round in it and down the hole
+    x, y, r = D['oculus']
+    for m, q in ((PALE, [(r + 0.9, -4), (r + 0.9, 0.75), (r, 0.8)]),):
+        k.lathe(m, q, 56, x, y, smooth=False, top=False)
+    dish = [(0.9, 0.12), (3, 0.16), (6, 0.28), (9, 0.5), (r, 0.78)]
+    for i in range(56):
+        a0, a1 = TAU * i / 56, TAU * (i + 1) / 56
+        for (ra, za), (rb, zb) in zip(dish, dish[1:]):
+            k.face(WATER if (i + int(ra)) % 7 else WHITE, [(*polar(x, y, ra, a0 + ra * 0.12), za), (*polar(x, y, rb, a0 + rb * 0.12), zb), (*polar(x, y, rb, a1 + rb * 0.12), zb), (*polar(x, y, ra, a1 + ra * 0.12), za)], (0, 0, 1))
+    k.face(DARK, [(*polar(x, y, 0.95, TAU * i / 20), 0.125) for i in range(20)], (0, 0, 1))
+    for i in range(14):
+        p, q = polar(x, y, r - 0.1, TAU * i / 14), polar(x, y, 1.2, TAU * i / 14)
+        k.tube(STEEL, (*p, 0.86), (*q, 0.3), 0.06, 4)
+    for i in range(28):
+        p, q = polar(x, y, r + 0.6, TAU * i / 28), polar(x, y, r + 0.6, TAU * (i + 1) / 28)
+        k.tube(STEEL, (*p, 1.75), (*q, 1.75), 0.05, 5)
+        k.face(clear, [(*p, 0.8), (*q, 0.8), (*q, 1.7), (*p, 1.7)], (p[0] - x, p[1] - y, 0), both=True)
+
+    # ---- the crystal in the bay: leaning planes of glass, no two alike, over the water
+    cx, cy = -25.5, 171.5
+    ring = [(-47, 173), (-38.5, 155), (-22.5, 144), (-3, 179), (-9.5, 190), (-33, 201)]
+    low = [(cx + (px - cx) * f, cy + (py - cy) * f) for (px, py), f in zip(ring, (0.7, 0.86, 0.72, 0.68, 0.8, 0.7))]
+    high = [(cx + (px - cx) * f + 2, cy + (py - cy) * f) for (px, py), f in zip(ring, (0.9, 0.66, 0.8, 0.78, 0.6, 0.84))]
+    zm, zh = (6.5, 9.5, 5.5, 8.5, 6, 9), (15, 19.5, 13.5, 16, 20.5, 14)
+    dark_, darker = M((0.3, 0.44, 0.49)), M((0.22, 0.34, 0.4))
+    k.prism(PALE, [(cx + (px - cx) * 1.06, cy + (py - cy) * 1.06) for px, py in ring], -9, -0.4)
+    for i in range(6):
+        j = (i + 1) % 6
+        L0, L1 = Vector((*low[i], -0.4)), Vector((*low[j], -0.4))
+        M0, M1 = Vector((*ring[i], zm[i])), Vector((*ring[j], zm[j]))
+        H0, H1 = Vector((*high[i], zh[i])), Vector((*high[j], zh[j]))
+        for q, (a, b, c_) in enumerate(((L0, L1, M1), (L0, M1, M0), (M0, M1, H1), (M0, H1, H0))):
+            o = (a + b + c_) / 3 - Vector((cx, cy, 8))
+            k.face((dark_, darker, darker, dark_)[q] if i % 2 else (darker, dark_, dark_, darker)[q], [tuple(a), tuple(b), tuple(c_)], tuple(o))
+            for e, f in ((a, b), (b, c_), (c_, a)):
+                k.tube(frame, tuple(e), tuple(f), 0.16, 5)
+            g = o.normalized() * 0.08
+            for v in range(1, 7):
+                k.tube(PALE, tuple(a.lerp(b, v / 7) + g), tuple(a.lerp(c_, v / 7) + g), 0.05, 3)
+                near.tube(PALE, tuple(b.lerp(c_, v / 7) + g), tuple(a.lerp(c_, v / 7) + g), 0.04, 3)
+                if v % 2 == 0 and q < 2:
+                    p0, p1 = a.lerp(b, v / 7), a.lerp(c_, v / 7)
+                    k.tube(soft, tuple(p0.lerp(p1, 0.1) + g * 1.5), tuple(p0.lerp(p1, 0.9) + g * 1.5), 0.07, 3)
+    top_ = Vector((cx + 1, cy, 17.5))
+    for i in range(6):
+        k.face(dark_ if i % 2 else darker, [(*high[i], zh[i]), (*high[(i + 1) % 6], zh[(i + 1) % 6]), tuple(top_)], (0, 0, 1))
+        k.tube(frame, (*high[i], zh[i]), tuple(top_), 0.14, 5)
+
+    # ---- the ball of glass on the water further south: rings of shade behind its panes, more of them higher up
+    x, y, r = D['dome']
+    Z = 4.0
+    k.cyl(PALE, r + 2.6, -9, -0.5, x, y, 48, smooth=False)
+    for j in range(13):
+        a0, a1 = lerp(-0.28, 1.45, j / 13), lerp(-0.28, 1.45, (j + 1) / 13)
+        p0, p1 = (r * math.cos(a0), Z + r * math.sin(a0)), (r * math.cos(a1), Z + r * math.sin(a1))
+        k.lathe(clear, [p0, p1], 40, x, y, top=False)
+        k.lathe(PALE, [(p0[0] + 0.02, p0[1] - 0.05), (p0[0] + 0.02, p0[1] + 0.05)], 40, x, y, smooth=False, top=False)
+        if j > 1:
+            w = lerp(0.5, 2.0, j / 13)
+            k.loft(frame, [(circle(p0[0] - 0.15, 40, at=(x, y)), p0[1] - 0.06), (circle(max(0.3, p0[0] - w), 40, at=(x, y)), p0[1] + 0.02)], top=False)
+            k.grid(roof2, [[(*polar(x, y, max(0.3, p0[0] - w), -TAU * i / 40), p0[1] + 0.05) for i in range(40)], [(*polar(x, y, p0[0] - 0.15, -TAU * i / 40), p0[1] + 0.05) for i in range(40)]])
+    for i in range(20):
+        t = [(*polar(x, y, (r + 0.03) * math.cos(a), TAU * i / 20), Z + (r + 0.03) * math.sin(a)) for a in (lerp(-0.28, 1.45, j / 10) for j in range(11))]
+        for a, b in zip(t, t[1:]):
+            k.tube(PALE, a, b, 0.06, 3)
+    k.lathe(soft, [(r - 1.6, 0.1), (r - 1.6, 0.35)], 40, x, y, smooth=False, top=False)
+    k.face(PAVE, [(*polar(x, y, r - 0.4, TAU * i / 40), 0.06) for i in range(40)], (0, 0, 1))
+    for i in range(9):
+        p = polar(x, y, 9.5, TAU * i / 9)
+        k.box(M((0.6, 0.47, 0.34)), 3.4, 1.2, 0.9, *p, 0.06, deg=math.degrees(TAU * i / 9) + 90)
+        q = polar(x, y, 5.6, TAU * i / 9)
+        k.lathe(PALE, [(0.7, 0.06), (0.7, 0.7)], 10, *q)
+        bush(k, R, *q, 0.7, 0.9, 1.6, R.choice(GREENS), 7)
+    near.done()
+    sails.done()
+    return k.done()
+
+
 # ---------------------------------------------------------------- the lot
 BUILD = {'flyer': flyer, 'flyer_wheel': flyer_wheel, 'flyer_cab': flyer_cab, 'grove': grove, 'golden': golden, 'silver': silver,
-         'flower': flower_dome, 'cloud': cloud_forest, 'helix': helix, 'artscience': artscience, 'esplanade': esplanade}
+         'flower': flower_dome, 'cloud': cloud_forest, 'helix': helix, 'artscience': artscience, 'esplanade': esplanade, 'shoppes': shoppes}
 for i, (name, f) in enumerate((n, f) for n, f in BUILD.items() if not ONLY or n in ONLY):
     f()
     for o in [o for o in bpy.data.objects if o.name.startswith('asset_') and not o.location.x]:
@@ -1247,7 +1691,7 @@ if not ONLY:
 if PREVIEW:
     for name in [o.name for o in bpy.data.objects if o.name.startswith('asset_')]:   # (the fine parts are shown with what they belong to)
         o = bpy.data.objects[name]
-        for end, to in (('_near', ''), ('_cables', '_wheel')):
+        for end, to in (('_near', ''), ('_sails', ''), ('_cables', '_wheel')):
             if name.endswith(end):
                 for c in list(o.children):
                     c.parent = bpy.data.objects[name[:-len(end)] + to]

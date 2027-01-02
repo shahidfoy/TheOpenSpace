@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.96.0] - 2027-01-02
+
+### Added
+
+- The Shoppes at Marina Bay Sands in Singapore, built from the engineers' description, the map and photographs: the glazed arcade along the bay under its roofs of slats, hung from raking masts, and the stepped roofs of the convention centre, the casino and the theatres behind it, lit blue at night.
+- You can walk through the arcade, past three floors of shops, in three parts from the south doors to the north ones, with the Rain Oculus in the plaza between them.
+- The glass crystal and the glass dome on the water in front of it.
+
 ## [0.95.0] - 2027-01-02
 
 ### Added
@@ -2406,7 +2414,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.95.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.96.0...HEAD
+[0.96.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.95.0...v0.96.0
 [0.95.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.94.0...v0.95.0
 [0.94.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.93.0...v0.94.0
 [0.93.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.92.0...v0.93.0
