@@ -270,14 +270,14 @@ export function patient(renderer, sending) {
   // picture those you are sure to meet (`soon`) are drawn once, hidden or not, into the picture about to be cleared: one at a
   // time while the card has nothing else to make and is up with its work, and whatever is left as the picture is about to go
   // (P.closing). Not every one there is: that was as much work for the driver again as the whole city. P.unused: how many
-  // there are still
+  // there are still. (every: all there is in the scene, as behind the start menu: it is one room, and you walk into it at once)
   const SOON = new Set(['npc-vrm', 'wire-first', 'street-fight', 'sword-fx']);
   const soon = (o) => { if ([].concat(o.material).some((m) => m.name.startsWith('veh-'))) return true; for (let q = o; q; q = q.parent) if (SOON.has(q.name)) return true; return false; };
   let raw = null, sought = 0;
   const stage = new THREE.Scene(); stage.matrixWorldAutoUpdate = false;
-  const fresh = (o) => { for (const m of [].concat(o.material)) for (const q of m?.userData.parts || [m]) { const p = q && props.get(q).currentProgram; if (p && !p.used && !p.tried && p.usedTimes > 0) return p; } return null; };
+  const fresh = (o) => { for (const m of [].concat(o.material)) for (const q of m?.userData.parts || [m]) { const M = q && props.get(q), k = kindOf(o); let p = M?.currentProgram; if (p && p.kind !== k) for (const x of M.programs?.values() || []) if (x.kind === k) p = x; if (p && !p.used && !p.tried && p.usedTimes > 0) return p; } return null; };
   P.unused = 0;
-  P.firstUse = (camera, target) => {
+  P.firstUse = (camera, target, every = false) => {
     if (!P.on || !P.loading || !P.scene || !P.live.has(P.scene)) { raw = null; return; }
     const t = performance.now();
     if (!P.closing && (unmade.size || sending.queue.length || sending.late > 150)) return;
@@ -285,7 +285,7 @@ export function patient(renderer, sending) {
       if (!P.closing && t - sought < 500) return;
       sought = t;
       const of = new Set(); raw = [];
-      P.scene.traverse((o) => { if (!(o.isMesh || o.isPoints || o.isSprite) || !o.material || o._live || !o.geometry || !soon(o)) return; const p = fresh(o); if (p && !of.has(p)) { of.add(p); raw.push(o); } });
+      P.scene.traverse((o) => { if (!(o.isMesh || o.isPoints || o.isSprite) || !o.material || o._live || !o.geometry || !(every || soon(o))) return; const p = fresh(o); if (p && !of.has(p)) { of.add(p); raw.push(o); } });
     }
     const now = raw.filter((o) => { const p = fresh(o); return p && made(p); });
     raw = raw.filter((o) => !now.includes(o) && fresh(o));
@@ -311,12 +311,17 @@ export function patient(renderer, sending) {
   // begun ahead of being seen. Handed to three's own compile() a few at a time, as if they were a scene
   const list = [], batch = { traverse(f) { for (const o of list) f(o); }, traverseVisible() {} };
   const useOf = (m, o) => `${m.id} ${kindOf(o)} ${o.morphTargetInfluences?.length || 0}`; // (one material on two sorts of mesh, a face with looks and a neck without, is two shaders)
+  // (the same the first time round: the plants' material, on rows of them and on a single one. Only the first sort was made ahead,
+  // the other as you set off, four seconds' work. asked: each sort once, whatever came of it)
+  const asked = new WeakMap();
+  const lacks = (m, o) => { const M = props.get(m), k = kindOf(o); if (!M.currentProgram) return true; if (M.currentProgram.kind === k || asked.get(m)?.has(k)) return false; for (const p of M.programs?.values() || []) if (p.kind === k) return false; return true; };
+  const ask = (m, o) => { let s = asked.get(m); if (!s) asked.set(m, (s = new Set())); s.add(kindOf(o)); };
   const begin = (objs, camera, target, scene = P.scene, other = null) => {
     list.length = 0;
     for (const o of objs) {
       for (const m of [].concat(o.material)) for (const p of m?.userData.parts || [m]) {
-        if (!p || (other ? other.has(useOf(p, o)) : props.get(p).currentProgram)) continue;
-        other?.set(useOf(p, o), null);
+        if (!p || (other ? other.has(useOf(p, o)) : !lacks(p, o))) continue;
+        if (other) other.set(useOf(p, o), null); else ask(p, o);
         list.push(p === o.material ? o : Object.create(o, { material: { value: p } }));
       }
     }
@@ -332,9 +337,9 @@ export function patient(renderer, sending) {
     const seen = new Set();
     root.traverse((o) => {
       if (!o.material || !(o.isMesh || o.isPoints || o.isLine || o.isSprite)) return;
-      for (const m of [].concat(o.material)) if (m && !seen.has(m)) {
-        seen.add(m);
-        if (m.visible !== false && !(m.userData.parts || [m]).every((p) => props.get(p).currentProgram)) { into.push(o); break; }
+      for (const m of [].concat(o.material)) if (m && !seen.has(`${m.id} ${kindOf(o)}`)) {
+        seen.add(`${m.id} ${kindOf(o)}`);
+        if (m.visible !== false && (m.userData.parts || [m]).some((p) => lacks(p, o))) { into.push(o); break; }
       }
     });
     return into;

@@ -31,12 +31,14 @@ export class Probes {
     if (!R) return;
     if (!this.job) { const rt = new THREE.WebGLCubeRenderTarget(this.size, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), c = new THREE.CubeCamera(0.1, 90, rt); c.position.set(...AT[id]); c.coordinateSystem = R.coordinateSystem; c.updateCoordinateSystem(); c.updateMatrixWorld(true); this.job = { id, rt, c, i: 0 }; }
     const J = this.job, keep = { rt: R.getRenderTarget(), tm: R.toneMapping, sh: R.shadowMap.autoUpdate, seen: who?.visible };
+    // (nor what stands in the garage: each of its shaders was finished anew by the driver for these small pictures, seconds of standstill)
+    const out = this.view.garage?.things.filter((o) => o.visible) || []; for (const o of out) o.visible = false;
     if (who) who.visible = false; R.toneMapping = THREE.NoToneMapping; R.shadowMap.autoUpdate = J.i === 0;
     try {
       if (J.i < 6) { J.rt.texture.generateMipmaps = J.i === 5; R.setRenderTarget(J.rt, J.i); R.clear(); R.render(S, J.c.children[J.i]); J.i++; }
       else { this.pm ||= new THREE.PMREMGenerator(R); this.have[id] = this.pm.fromCubemap(J.rt.texture); this.drop(); }
     } catch (e) { console.warn('no reflection of', id, e); this.have[id] = null; this.wait = 1e9; this.drop(); }
-    R.setRenderTarget(keep.rt); R.toneMapping = keep.tm; R.shadowMap.autoUpdate = keep.sh; if (who) who.visible = keep.seen;
+    R.setRenderTarget(keep.rt); R.toneMapping = keep.tm; R.shadowMap.autoUpdate = keep.sh; if (who) who.visible = keep.seen; for (const o of out) o.visible = true;
   }
 }
 const _p = new THREE.Vector3();
